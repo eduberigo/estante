@@ -148,10 +148,14 @@ tap("Exportar", exact=True)
 t = texts()
 check("exportar com as 4 opções", all(any(k in v for v in t) for k in ["Só a lista", "arquivo único", "arquivo por música", "outro aparelho"]))
 # a opção 4 fica no fim da lista (rola dentro da janela)
+# (os itens fora da área visível aparecem no dump, mas não dá para tocar neles: rola antes)
 for _ in range(3):
-    if node(dump(), "Criar o pacote para outro aparelho") is not None:
+    a = node(dump(), "Criar o PDF único")
+    if a is None:
         break
-    sh(f"input swipe {W // 2} {H * 2 // 3} {W // 2} {H // 3} 300"); time.sleep(1.2)
+    b = bounds(a)
+    x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    sh(f"input swipe {x} {y} {x} {max(10, y - int(250 * dens))} 400"); time.sleep(1.2)
 tap("Criar o pacote para outro aparelho", wait=8)
 t = texts()
 check("pacote criado", any("Pacote pronto" in v for v in t), str([v for v in t if len(v) > 3][:12]))
