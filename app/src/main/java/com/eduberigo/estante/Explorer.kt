@@ -261,7 +261,7 @@ class ExplorerState(private val prefs: Prefs) {
     var homeCollapsed by mutableStateOf(prefs.homeCollapsed.toSet())
         private set
 
-    fun setHomeOrder(o: List<String>) {
+    fun saveHomeOrder(o: List<String>) {
         homeOrder = HomeSections.normalize(o)
         prefs.homeOrder = homeOrder
     }

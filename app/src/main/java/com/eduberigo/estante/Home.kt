@@ -408,7 +408,7 @@ private fun HomeRow(
 @Composable
 fun HomeOrderDialog(state: ExplorerState, onDismiss: () -> Unit) {
     var order by remember { mutableStateOf(state.homeOrder) }
-    Dialog(onDismissRequest = { state.setHomeOrder(order); onDismiss() }) {
+    Dialog(onDismissRequest = { state.saveHomeOrder(order); onDismiss() }) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 8.dp).fillMaxWidth()) {
                 Text(
@@ -446,7 +446,7 @@ fun HomeOrderDialog(state: ExplorerState, onDismiss: () -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
                     TextButton(onClick = { order = HomeSections.default }) { Text("Ordem padrão") }
-                    TextButton(onClick = { state.setHomeOrder(order); onDismiss() }) { Text("OK") }
+                    TextButton(onClick = { state.saveHomeOrder(order); onDismiss() }) { Text("OK") }
                 }
             }
         }
