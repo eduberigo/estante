@@ -56,7 +56,28 @@ object Flatten {
                     else -> vector(src, nt, o, out, needNotes, needCrop)
                 }
             }
-            Kind.IMAGE -> raster(ImageDoc(src), nt, o, out)
+            Kind.IMAGE -> {
+                val needNotes = o.notes && hasNotes(nt)
+                val needCrop = o.crops && (nt.crops.isNotEmpty() || o.autoCrop)
+                if (o.look && hasTone(nt)) {
+                    // Ajustes de imagem: os pixels mudam, então a página é redesenhada (resolução original, sem perda).
+                    raster(ImageDoc(src), nt, o, out)
+                } else {
+                    // A imagem original entra no PDF sem perda; anotações por cima (vetor) e recorte só "esconde" a margem.
+                    val tmp = if (needNotes || needCrop) File(ctx.cacheDir, "img-${System.nanoTime()}.pdf") else out
+                    PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { d ->
+                        ImagePages.addPage(d, src)
+                        d.save(tmp)
+                    }
+                    if (tmp != out) {
+                        try {
+                            vector(tmp, nt, o, out, needNotes, needCrop)
+                        } finally {
+                            tmp.delete()
+                        }
+                    }
+                }
+            }
             else -> throw IllegalArgumentException("tipo não suportado")
         }
     }
@@ -231,21 +252,19 @@ object Flatten {
     private suspend fun raster(d: Doc, nt: FileNotes, o: Opts, out: File) {
         try {
             PDDocument(MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+                // Imagem: resolução original. PDF: 300 dpi numa folha A4.
+                val (mw, mh) = if (d is ImageDoc) 6000 to 8500 else 2480 to 3508
                 for (i in 0 until d.pageCount) {
                     val src = d.render(
-                        i, 1600, 2260,
+                        i, mw, mh,
                         crop = o.crops && o.autoCrop,
                         look = if (o.look) nt.look else null,
                         manual = if (o.crops) nt.cropFor(i) else null,
                     ) ?: throw IllegalStateException("página ${i + 1} não renderizou")
                     val bmp = if (src.isMutable) src else src.copy(Bitmap.Config.ARGB_8888, true)
                     if (o.notes) drawRaster(bmp, d.shownRect(i), nt.pages[i].orEmpty(), nt.anchors.filter { it.page == i }, nt.jumps.filter { it.page == i })
-                    val w = 595f
-                    val h = w * bmp.height / bmp.width
-                    val page = PDPage(PDRectangle(w, h))
-                    doc.addPage(page)
-                    val x = JPEGFactory.createFromImage(doc, bmp, 0.92f)
-                    PDPageContentStream(doc, page).use { cs -> cs.drawImage(x, 0f, 0f, w, h) }
+                    // Sem perda (cinza em 8 bits quando a página é cinza).
+                    ImagePages.addPage(doc, ImagePages.lossless(doc, bmp))
                     bmp.recycle()
                 }
                 doc.save(out)

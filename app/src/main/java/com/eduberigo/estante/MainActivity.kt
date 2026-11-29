@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
         PdfMarks.init(applicationContext)
         hasPermission.value = Environment.isExternalStorageManager()
         intent?.getStringExtra("selftest")?.let { SelfTest.run(this, it) }
+        if (intent?.getBooleanExtra("semperda", false) == true) SelfTest.lossless(this)
         if (savedInstanceState == null) handleIncoming(intent)
         setContent {
             EstanteTheme {

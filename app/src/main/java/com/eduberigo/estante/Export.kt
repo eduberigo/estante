@@ -44,16 +44,8 @@ object Export {
     private fun newDoc() = PDDocument(MemoryUsageSetting.setupTempFileOnly())
 
     /** Acrescenta uma imagem como página (largura A4, altura proporcional). */
-    private fun addImagePage(doc: PDDocument, img: File) {
-        val bmp: Bitmap = decodeImage(img, 2480, 3508)
-        val w = 595f
-        val h = w * bmp.height / bmp.width
-        val page = PDPage(PDRectangle(w, h))
-        doc.addPage(page)
-        val x = JPEGFactory.createFromImage(doc, bmp, 0.9f)
-        PDPageContentStream(doc, page).use { cs -> cs.drawImage(x, 0f, 0f, w, h) }
-        bmp.recycle()
-    }
+    /** Imagem como página de PDF, sem perda de qualidade (ver ImagePages). */
+    private fun addImagePage(doc: PDDocument, img: File) = ImagePages.addPage(doc, img)
 
     /** Várias imagens (ex.: páginas 3 a 5 de um songbook) em um PDF. */
     suspend fun imagesToPdf(images: List<File>, out: File) = withContext(Dispatchers.IO) {

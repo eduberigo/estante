@@ -139,4 +139,45 @@ object SelfTest {
             }
         }
     }
+
+    /** Imagens → PDF sem perda: gera arquivos de teste e os PDFs (o script do emulador confere os bytes). */
+    fun lossless(ctx: Context) {
+        AppScope.launch {
+            val tag = "ESTANTE_SEMPERDA"
+            try {
+                val dir = File(ctx.getExternalFilesDir(null), "semperda").apply { deleteRecursively(); mkdirs() }
+                // a.jpg: 3000 x 4000 colorida; b.png: 2480 x 3508 em cinza; c.jpg: cópia de a.jpg com rotação 90° na EXIF.
+                val a = File(dir, "a.jpg")
+                android.graphics.Bitmap.createBitmap(3000, 4000, android.graphics.Bitmap.Config.ARGB_8888).also { bm ->
+                    val cv = android.graphics.Canvas(bm)
+                    cv.drawColor(android.graphics.Color.WHITE)
+                    val p = android.graphics.Paint().apply { color = android.graphics.Color.rgb(200, 30, 30); strokeWidth = 6f }
+                    for (i in 0 until 60) cv.drawLine(100f, 100f + i * 60, 2900f, 140f + i * 60, p)
+                    a.outputStream().use { bm.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+                    bm.recycle()
+                }
+                val b = File(dir, "b.png")
+                android.graphics.Bitmap.createBitmap(2480, 3508, android.graphics.Bitmap.Config.ARGB_8888).also { bm ->
+                    val cv = android.graphics.Canvas(bm)
+                    cv.drawColor(android.graphics.Color.WHITE)
+                    val p = android.graphics.Paint().apply { color = android.graphics.Color.rgb(90, 90, 90); strokeWidth = 3f }
+                    for (i in 0 until 80) cv.drawLine(80f, 120f + i * 40, 2400f, 120f + i * 40, p)
+                    b.outputStream().use { bm.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    bm.recycle()
+                }
+                val c = File(dir, "c.jpg")
+                a.copyTo(c, overwrite = true)
+                android.media.ExifInterface(c.absolutePath).apply {
+                    setAttribute(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_ROTATE_90.toString())
+                    saveAttributes()
+                }
+                Export.imagesToPdf(listOf(a, b, c), File(dir, "salvar.pdf"))
+                Flatten.process(ctx, a, File(dir, "exportar.pdf"), Flatten.Opts(true, true, false, true))
+                Export.merge(ctx, listOf(a to "a", b to "b"), File(dir, "juntar.pdf"), Flatten.Opts(true, true, false, true))
+                Log.i(tag, "PRONTO ${dir.absolutePath}")
+            } catch (e: Throwable) {
+                Log.e(tag, "FALHOU", e)
+            }
+        }
+    }
 }
