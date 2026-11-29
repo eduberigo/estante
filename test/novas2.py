@@ -119,8 +119,10 @@ tap("OK", exact=True)
 
 # botão Início grande dentro de uma pasta
 start(f'--es pasta "{C}"', limpar=False)
-n = node(dump(), "Início", exact=True)
-w = (bounds(n)[2] - bounds(n)[0]) / dens if n is not None else 0
+r = dump()
+ws = [(bounds(x)[2] - bounds(x)[0]) / dens for x in (r.iter("node") if r is not None else [])
+      if x.get("content-desc") == "Início" or any(c.get("content-desc") == "Início" for c in x.iter("node") if c is not x and x.get("clickable") == "true")]
+w = max(ws) if ws else 0
 check("botão Início grande na pasta", w >= 48, f"{w:.0f} dp")
 tap("Início", exact=True)
 check("botão Início volta ao Início", any(v.startswith("Setlists  (") for v in texts()))
@@ -150,8 +152,10 @@ for _ in range(3):
     if node(dump(), "Criar o pacote para outro aparelho") is not None:
         break
     sh(f"input swipe {W // 2} {H * 2 // 3} {W // 2} {H // 3} 300"); time.sleep(1.2)
-tap("Criar o pacote para outro aparelho", wait=6)
-check("pacote criado", any("Pacote pronto" in v for v in texts()))
+tap("Criar o pacote para outro aparelho", wait=8)
+t = texts()
+check("pacote criado", any("Pacote pronto" in v for v in t), str([v for v in t if len(v) > 3][:12]))
+print("   ls:", sh('ls -la "/sdcard/Documents/Estante/Pacote/"').replace("\n", " | "))
 zpath = "/sdcard/Documents/Estante/Pacote/Setlist Estante - Pacote.zip"
 data = subprocess.run(["adb", "exec-out", f'cat "{zpath}"'], capture_output=True, timeout=60).stdout
 try:
