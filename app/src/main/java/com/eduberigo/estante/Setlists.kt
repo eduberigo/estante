@@ -416,6 +416,14 @@ fun ExportDialog(s: Setlist, onDismiss: () -> Unit) {
                                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                             )
                         }
+                        if (r.files.singleOrNull()?.extension.equals("zip", true)) {
+                            Text(
+                                "Pacote pronto. Toque em Compartilhar e mande para o outro aparelho " +
+                                    "(Quick Share, WhatsApp, Drive…). Lá, abra o arquivo com o Estante.",
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            )
+                        }
                         Text(
                             "Salvo em Documentos/Estante/${Export.safe(s.name)}\n" +
                                 "${r.files.size} arquivo(s)" +
@@ -438,43 +446,77 @@ fun ExportDialog(s: Setlist, onDismiss: () -> Unit) {
                         }
                     }
                     else -> {
-                        Text(
-                            "Gravar dentro dos PDFs (para abrir em qualquer leitor):",
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.padding(horizontal = 20.dp),
-                        )
-                        CheckRow("Anotações, âncoras e saltos (saltos viram links)", withNotes) { withNotes = it }
-                        CheckRow("Recortes${if (autoCrop) " (manuais e automáticos)" else " manuais"}", withCrops) { withCrops = it }
-                        CheckRow("Ajustes de imagem (fundo, preto, nitidez; a página vira imagem)", withLook) { withLook = it }
-                        HorizontalDivider(Modifier.padding(top = 6.dp))
-                        ActionRow("PDFs separados (01 - música.pdf, 02 - …)") {
-                            busy = "Gerando PDFs…"
-                            scope.launch {
-                                result = try { Export.separate(ctx, s, opts) } catch (e: Throwable) { Export.Result(emptyList(), listOf(e.message ?: "erro")) }
-                                busy = null
+                        val scroll = rememberScrollState()
+                        Column(Modifier.heightIn(max = 560.dp).scrollBar(scroll).verticalScroll(scroll)) {
+                            // 1) Só a lista
+                            ExportHeader("1. Só a lista com os nomes (texto)")
+                            ActionRow("Salvar a lista em .txt") {
+                                scope.launch {
+                                    val f = try { Export.txt(s) } catch (e: Throwable) { null }
+                                    result = Export.Result(listOfNotNull(f), emptyList())
+                                }
                             }
-                        }
-                        ActionRow("Fichário: tudo num PDF só, com índice") {
-                            busy = "Montando o fichário…"
-                            scope.launch {
-                                result = try { Export.binder(ctx, s, opts) } catch (e: Throwable) { Export.Result(emptyList(), listOf(e.message ?: "erro")) }
-                                busy = null
+                            ActionRow("Enviar a lista como mensagem (WhatsApp, e-mail…)") {
+                                Export.shareText(ctx, "Setlist ${s.name}", Export.text(s))
                             }
-                        }
-                        ActionRow("Lista em texto (.txt)") {
-                            scope.launch {
-                                val f = try { Export.txt(s) } catch (e: Throwable) { null }
-                                result = Export.Result(listOfNotNull(f), emptyList())
+                            // 2) e 3) PDFs
+                            ExportHeader("2. Um arquivo único: PDF \"fichário\" com índice")
+                            ActionRow("Criar o PDF único") {
+                                busy = "Montando o fichário…"
+                                scope.launch {
+                                    result = try { Export.binder(ctx, s, opts) } catch (e: Throwable) { Export.Result(emptyList(), listOf(e.message ?: "erro")) }
+                                    busy = null
+                                }
                             }
-                        }
-                        ActionRow("Enviar a lista como mensagem") {
-                            Export.shareText(ctx, "Setlist ${s.name}", Export.text(s))
+                            ExportHeader("3. Um arquivo por música (01 - música.pdf, 02 - …)")
+                            ActionRow("Criar um PDF por música") {
+                                busy = "Gerando PDFs…"
+                                scope.launch {
+                                    result = try { Export.separate(ctx, s, opts) } catch (e: Throwable) { Export.Result(emptyList(), listOf(e.message ?: "erro")) }
+                                    busy = null
+                                }
+                            }
+                            Text(
+                                "Nas opções 2 e 3, gravar dentro dos PDFs (para abrir em qualquer leitor):",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                            )
+                            CheckRow("Anotações, âncoras e saltos (saltos viram links)", withNotes) { withNotes = it }
+                            CheckRow("Recortes${if (autoCrop) " (manuais e automáticos)" else " manuais"}", withCrops) { withCrops = it }
+                            CheckRow("Ajustes de imagem (fundo, preto, nitidez; a página vira imagem)", withLook) { withLook = it }
+                            // 4) Outro aparelho
+                            ExportHeader("4. Para o Estante em outro aparelho")
+                            Text(
+                                "Um .zip com a lista, as partituras e, de cada uma, anotações, âncoras, recortes, " +
+                                    "metrônomo e estrelas. No outro aparelho: abra o .zip com o Estante (ou ⋮ → Receber setlist).",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                            ActionRow("Criar o pacote para outro aparelho") {
+                                busy = "Juntando as partituras…"
+                                scope.launch {
+                                    result = try { SetlistShare.export(ctx, s) } catch (e: Throwable) { Export.Result(emptyList(), listOf(e.message ?: "erro")) }
+                                    busy = null
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ExportHeader(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 2.dp),
+    )
 }
 
 @Composable

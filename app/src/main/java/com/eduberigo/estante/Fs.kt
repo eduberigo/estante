@@ -98,6 +98,9 @@ object Fs {
     }
 
     private val dateFmt = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale("pt", "BR"))
+    /** Entrada do arquivo, mesmo que ele não exista mais (aparece apagada). */
+    fun entryOrMissing(f: File): Entry = if (f.exists()) entry(f) else Entry(f, kindOf(f, false), 0L, 0L)
+
     fun humanDate(ms: Long): String = synchronized(dateFmt) { dateFmt.format(Date(ms)) }
 
     fun openExternal(ctx: Context, f: File) {

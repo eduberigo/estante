@@ -125,8 +125,8 @@ import kotlin.math.abs
 internal val FavColor = Color(0xFFFFB300)
 
 private val ThumbNames = listOf("Pequenas", "Médias", "Grandes", "Enormes", "Gigantes", "Máximas")
-private val GridMin = listOf(90, 120, 170, 240, 330, 450)
-private val GridPx = listOf(240, 320, 460, 640, 880, 1200)
+internal val GridMin = listOf(90, 120, 170, 240, 330, 450)
+internal val GridPx = listOf(240, 320, 460, 640, 880, 1200)
 private val ListW = listOf(36, 44, 64, 96, 128, 170)
 private val ListPx = listOf(100, 130, 200, 300, 400, 520)
 
@@ -232,7 +232,44 @@ class ExplorerState(private val prefs: Prefs) {
         private set
 
     /** Dentro de uma pasta de verdade (não Início, setlist nem navegação por artista…). */
-    val inFolder: Boolean get() = !atHome && openSetlist == null && browse == null && ratingView == null
+    val inFolder: Boolean get() = !atHome && openSetlist == null && browse == null && ratingView == null && !recentView
+
+    /** Tela "Recentes" (o que foi aberto, separado por dia). */
+    var recentView by mutableStateOf(false)
+        private set
+
+    fun openRecent() {
+        selected = null
+        openSetlist = null
+        browse = null
+        ratingView = null
+        recentView = true
+        atHome = false
+    }
+
+    // ---------- Início ----------
+    var homeView by mutableIntStateOf(prefs.homeView)
+        private set
+
+    fun toggleHomeView() {
+        homeView = (homeView + 1) % 3
+        prefs.homeView = homeView
+    }
+
+    var homeOrder by mutableStateOf(HomeSections.normalize(prefs.homeOrder))
+        private set
+    var homeCollapsed by mutableStateOf(prefs.homeCollapsed.toSet())
+        private set
+
+    fun setHomeOrder(o: List<String>) {
+        homeOrder = HomeSections.normalize(o)
+        prefs.homeOrder = homeOrder
+    }
+
+    fun toggleCollapsed(key: String) {
+        homeCollapsed = if (key in homeCollapsed) homeCollapsed - key else homeCollapsed + key
+        prefs.homeCollapsed = homeCollapsed.toList()
+    }
 
     /** Lista de arquivos com N estrelas aberta (null = não). */
     var ratingView by mutableStateOf<Int?>(null)
@@ -242,6 +279,7 @@ class ExplorerState(private val prefs: Prefs) {
         selected = null
         openSetlist = null
         browse = null
+        recentView = false
         ratingView = n
         atHome = false
     }
@@ -272,6 +310,7 @@ class ExplorerState(private val prefs: Prefs) {
         selected = null
         openSetlist = null
         ratingView = null
+        recentView = false
         browse = k
         browseGroup = null
         atHome = false
@@ -282,6 +321,7 @@ class ExplorerState(private val prefs: Prefs) {
         openSetlist = id
         browse = null
         ratingView = null
+        recentView = false
         atHome = false
     }
 
@@ -316,6 +356,7 @@ class ExplorerState(private val prefs: Prefs) {
         openSetlist = null
         browse = null
         ratingView = null
+        recentView = false
     }
 
     fun goHome() {
@@ -324,6 +365,7 @@ class ExplorerState(private val prefs: Prefs) {
         openSetlist = null
         browse = null
         ratingView = null
+        recentView = false
     }
 
     fun toggleGrid() {
@@ -444,6 +486,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var bulk by remember { mutableStateOf(false) }
     var pedalTest by remember { mutableStateOf(false) }
     var excludedOpen by remember { mutableStateOf(false) }
+    var homeOrderOpen by remember { mutableStateOf(false) }
+    val pickSetlist = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) Incoming.receive(ctx, uri) }
     var merging by remember { mutableStateOf<List<String>?>(null) }
     var fullscreenPref by remember { mutableStateOf(Prefs(ctx).readerFullscreen) }
 
@@ -566,6 +612,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             state.atHome -> Unit
             state.openSetlist != null -> state.goHome()
             state.ratingView != null -> state.goHome()
+            state.recentView -> state.goHome()
             state.browse != null && state.browseGroup != null -> state.browseGroup = null
             state.browse != null -> state.goHome()
             state.isPinned(state.dir.absolutePath) || atVolumeRoot -> state.goHome()
@@ -664,6 +711,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                         when {
                             state.searching -> SearchField(state)
                             state.atHome -> Text("Início")
+                            state.recentView -> Text("Recentes")
                             state.ratingView != null -> Text("★".repeat(state.ratingView!!) + "  ${state.ratingView} estrela(s)")
                             state.browse != null -> Text(
                                 state.browseGroup ?: "Por ${state.browse!!.label.lowercase()}",
@@ -691,8 +739,17 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                     },
                     navigationIcon = {
                         if (state.searching || !state.atHome) {
-                            IconButton(onClick = { goBack() }) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { goBack() }) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Voltar")
+                                }
+                                // Botão Início grande, em todas as telas.
+                                androidx.compose.material3.FilledTonalIconButton(
+                                    onClick = { if (state.searching) state.closeSearch(); state.goHome() },
+                                    modifier = Modifier.size(52.dp),
+                                ) {
+                                    Icon(Icons.Filled.Home, "Início", Modifier.size(32.dp))
+                                }
                             }
                         }
                     },
@@ -723,9 +780,6 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         tint = if (state.isFav(here)) FavColor else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                                IconButton(onClick = { state.goHome() }) {
-                                    Icon(Icons.Filled.Home, "Início")
-                                }
                             }
                         }
                         IconButton(onClick = { state.setShowPreview(!previewOn) }) {
@@ -734,6 +788,16 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                 if (previewOn) "Esconder pré-visualização" else "Mostrar pré-visualização",
                                 tint = if (previewOn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                        }
+                        if (state.atHome && !state.searching) {
+                            // O Início tem a sua própria visualização (compacta por padrão).
+                            IconButton(onClick = { state.toggleHomeView() }) {
+                                when (state.homeView) {
+                                    0 -> Icon(Icons.AutoMirrored.Filled.List, "Início em lista")
+                                    1 -> Icon(painterResource(R.drawable.ic_columns), "Início em lista lado a lado")
+                                    else -> Icon(painterResource(R.drawable.ic_grid), "Início em grade")
+                                }
+                            }
                         }
                         if (state.searching || !state.atHome) {
                             IconButton(onClick = { state.toggleGrid() }) {
@@ -804,6 +868,19 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         onClick = {
                                             fullscreenPref = !fullscreenPref
                                             Prefs(ctx).readerFullscreen = fullscreenPref
+                                        },
+                                    )
+                                    if (state.atHome) {
+                                        DropdownMenuItem(
+                                            text = { Text("Organizar o Início…") },
+                                            onClick = { menuOpen = false; homeOrderOpen = true },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Receber setlist de outro aparelho…") },
+                                        onClick = {
+                                            menuOpen = false
+                                            pickSetlist.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                                         },
                                     )
                                     DropdownMenuItem(
@@ -884,6 +961,20 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                     onAddFolder = {
                                         state.pickingFolder = true
                                         state.navigate(volumes.first().dir)
+                                    },
+                                    onOrganize = { homeOrderOpen = true },
+                                )
+                                state.recentView -> RecentContent(
+                                    state, lib, ::click, ::longClick,
+                                    onSaveDay = { title, paths ->
+                                        val ok = paths.filter { File(it).exists() }
+                                        if (ok.isEmpty()) {
+                                            Toast.makeText(ctx, "Nenhum desses arquivos existe mais", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val sl = lib.create("Abertas — $title", ok)
+                                            Toast.makeText(ctx, "Setlist \"${sl.name}\" criado com ${ok.size} música(s)", Toast.LENGTH_LONG).show()
+                                            state.openSet(sl.id)
+                                        }
                                     },
                                 )
                                 state.ratingView != null -> RatingContent(state, state.ratingView!!, ::click, ::longClick)
@@ -1234,6 +1325,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                 onDismiss = { state.repairOpen = false },
             )
         }
+        if (homeOrderOpen) HomeOrderDialog(state) { homeOrderOpen = false }
         if (excludedOpen) {
             ExcludedDialog(
                 onBringBack = { bringBack(it) },
@@ -1515,196 +1607,6 @@ private fun Breadcrumbs(dir: File, volumes: List<Volume>, onClick: (File) -> Uni
 }
 
 /** Tela Início: pastas escolhidas, favoritos e os armazenamentos do aparelho. */
-@Composable
-private fun HomeContent(
-    state: ExplorerState,
-    lib: Library,
-    pinned: List<Entry>,
-    favs: List<Entry>,
-    volumes: List<Volume>,
-    onClick: (Entry) -> Unit,
-    onLong: (Entry) -> Unit,
-    onOpenSetlist: (String) -> Unit,
-    onNewSetlist: () -> Unit,
-    onAddFolder: () -> Unit,
-    onBrowse: (BrowseKind) -> Unit,
-    onRating: (Int) -> Unit,
-) {
-    val gs = remember { LazyGridState(state.scrollMem["#home"] ?: 0) }
-    val autos = remember(lib.history) { lib.autoSetlists() }
-    DisposableEffect(gs) { onDispose { state.scrollMem["#home"] = gs.firstVisibleItemIndex } }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(GridMin[state.thumbSize].dp),
-        state = gs,
-        contentPadding = PaddingValues(6.dp),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        item(span = { GridItemSpan(maxLineSpan) }, key = "h-sets") { SectionHeader("Setlists") }
-        if (SetlistRepair.missing.isNotEmpty() || SetlistRepair.swaps.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "h-sets-repair") { RepairNotice { state.repairOpen = true } }
-        }
-        items(lib.setlists.size, key = { "s:" + lib.setlists[it].id }) { i ->
-            val sl = lib.setlists[i]
-            GridItem(
-                e = Entry(File(sl.id), Kind.OTHER, 0L, 0L),
-                label = sl.name,
-                selected = false,
-                fav = false,
-                subtitle = "${sl.items.size} ${if (sl.items.size == 1) "música" else "músicas"}",
-                dim = false,
-                onClick = { onOpenSetlist(sl.id) },
-                onLong = { onOpenSetlist(sl.id) },
-                icon = R.drawable.ic_setlist,
-            )
-        }
-        item(key = "s:new") {
-            GridItem(
-                e = Entry(File("novo"), Kind.OTHER, 0L, 0L),
-                label = "Novo setlist",
-                selected = false,
-                fav = false,
-                subtitle = null,
-                dim = false,
-                onClick = onNewSetlist,
-                onLong = onNewSetlist,
-                icon = R.drawable.ic_add,
-            )
-        }
-        if (autos.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "h-auto") { SectionHeader("Setlists automáticos (pelo que você toca)") }
-            items(autos.size, key = { "a:" + autos[it].id }) { i ->
-                val a = autos[i]
-                GridItem(
-                    e = Entry(File(a.id), Kind.OTHER, 0L, 0L),
-                    label = a.name,
-                    selected = false,
-                    fav = false,
-                    subtitle = if (a.id == "auto:top") "${a.items.size} músicas" else "artista • ${a.items.size}",
-                    dim = false,
-                    onClick = { onOpenSetlist(a.id) },
-                    onLong = { onOpenSetlist(a.id) },
-                    icon = R.drawable.ic_setlist,
-                )
-            }
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }, key = "h-pastas") { SectionHeader("Pastas") }
-        if (pinned.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "e-pastas") {
-                HintText(
-                    "Nenhuma pasta escolhida ainda. Entre numa pasta (por Armazenamento, abaixo) e, " +
-                        "no menu ⋮, toque em \"Adicionar esta pasta ao Início\". " +
-                        "Ou segure o dedo sobre uma pasta."
-                )
-            }
-        }
-        items(pinned.size, key = { "p:" + pinned[it].path }) { i ->
-            val e = pinned[i]
-            GridItem(
-                e = e,
-                selected = false,
-                fav = state.isFav(e.path),
-                subtitle = e.file.parentFile?.name,
-                dim = !e.file.isDirectory,
-                onClick = { onClick(e) },
-                onLong = { onLong(e) },
-                thumbPx = GridPx[state.thumbSize],
-            )
-        }
-
-        item(key = "p:add") {
-            GridItem(
-                e = Entry(File("adicionar"), Kind.OTHER, 0L, 0L),
-                label = "Adicionar pasta",
-                selected = false,
-                fav = false,
-                subtitle = "memória ou cartão",
-                dim = false,
-                onClick = onAddFolder,
-                onLong = onAddFolder,
-                icon = R.drawable.ic_add,
-            )
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }, key = "h-stars") { SectionHeader("Classificação") }
-        if (Ratings.map.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "e-stars") {
-                HintText("Dê de 1 a 5 estrelas a qualquer partitura (segure o dedo → Opções, ou na pré-visualização). Elas aparecem aqui.")
-            }
-        }
-        items((5 downTo 1).filter { Ratings.count(it) > 0 }.size, key = { "r:$it" }) { i ->
-            val n = (5 downTo 1).filter { Ratings.count(it) > 0 }[i]
-            GridItem(
-                e = Entry(File("estrelas$n"), Kind.OTHER, 0L, 0L),
-                label = "★".repeat(n),
-                selected = false,
-                fav = false,
-                subtitle = "${Ratings.count(n)} ${if (Ratings.count(n) == 1) "arquivo" else "arquivos"}",
-                dim = false,
-                onClick = { onRating(n) },
-                onLong = { onRating(n) },
-                icon = R.drawable.ic_setlist,
-            )
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }, key = "h-nav") { SectionHeader("Navegar por") }
-        items(BrowseKind.entries.size, key = { "b:" + BrowseKind.entries[it].name }) { i ->
-            val k = BrowseKind.entries[i]
-            GridItem(
-                e = Entry(File(k.name), Kind.OTHER, 0L, 0L),
-                label = k.plural,
-                selected = false,
-                fav = false,
-                subtitle = "pelo nome do arquivo",
-                dim = false,
-                onClick = { onBrowse(k) },
-                onLong = { onBrowse(k) },
-                icon = R.drawable.ic_setlist,
-            )
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }, key = "h-favs") { SectionHeader("Favoritos") }
-        if (favs.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "e-favs") {
-                HintText(
-                    "Nenhum favorito ainda. Toque na estrela ★ na pré-visualização de uma partitura, " +
-                        "ou segure o dedo sobre um arquivo ou pasta."
-                )
-            }
-        }
-        items(favs.size, key = { "f:" + favs[it].path }) { i ->
-            val e = favs[i]
-            GridItem(
-                e = e,
-                selected = state.isSel(e.path),
-                fav = false,
-                subtitle = e.file.parentFile?.name,
-                dim = !e.file.exists(),
-                onClick = { onClick(e) },
-                onLong = { onLong(e) },
-                thumbPx = GridPx[state.thumbSize],
-            )
-        }
-
-        item(span = { GridItemSpan(maxLineSpan) }, key = "h-vol") { SectionHeader("Armazenamento") }
-        items(volumes.size, key = { "v:" + volumes[it].dir.absolutePath }) { i ->
-            val v = volumes[i]
-            val e = Entry(v.dir, Kind.DIR, 0L, 0L)
-            GridItem(
-                e = e,
-                label = v.label,
-                selected = false,
-                fav = false,
-                subtitle = null,
-                dim = false,
-                onClick = { onClick(e) },
-                onLong = { onLong(e) },
-                icon = R.drawable.ic_storage,
-            )
-        }
-    }
-}
-
 @Composable
 internal fun SectionHeader(text: String) {
     Text(
@@ -2185,8 +2087,10 @@ internal fun KindVisual(e: Entry, thumbW: Int, modifier: Modifier, iconSize: Int
         )
         Kind.PDF, Kind.IMAGE -> {
             val ctx = LocalContext.current
-            val bmp by produceState(Thumbs.cached(e, thumbW), e.path, e.modified) {
-                if (value == null && e.file.exists()) value = Thumbs.load(ctx, e, thumbW)
+            val marks = if (e.kind == Kind.PDF) PdfMarks.version[e.path] ?: 0 else 0
+            val bmp by produceState(Thumbs.cached(e, thumbW), e.path, e.modified, marks) {
+                val c = Thumbs.cached(e, thumbW)
+                if (c != null) value = c else if (e.file.exists()) value = Thumbs.load(ctx, e, thumbW)
             }
             val b = bmp
             if (b != null) {
@@ -2229,14 +2133,38 @@ fun PreviewPane(
     val viewable = entry.kind == Kind.PDF || entry.kind == Kind.IMAGE
     // Abrir o PDF (ou listar as imagens da pasta) fora da linha do toque.
     val docState by produceState<Pair<Boolean, Doc?>>(false to null, entry.path) {
-        val d = if (viewable) withContext(Dispatchers.IO) { openDoc(entry.file) } else null
+        val v0 = PdfMarks.version[entry.path]
+        var d = if (viewable) withContext(Dispatchers.IO) { openDoc(entry.file) } else null
         value = true to d
-        awaitDispose { d?.close() }
+        try {
+            // Anotações de outro app no PDF: troca pela cópia com elas quando ficar pronta.
+            androidx.compose.runtime.snapshotFlow { PdfMarks.version[entry.path] }
+                .collect { v ->
+                    if (v == null || v == v0 || !viewable) return@collect
+                    val nd = withContext(Dispatchers.IO) { openDoc(entry.file) } ?: return@collect
+                    val old = d
+                    d = nd
+                    value = true to nd
+                    old?.close()
+                }
+        } finally {
+            d?.close()
+        }
     }
     val docLoaded = docState.first
     val doc = docState.second
     var page by remember(entry.path) { mutableIntStateOf(0) }
-    LaunchedEffect(doc) { doc?.let { page = it.startPage } }
+    var started by remember(entry.path) { mutableStateOf(false) }
+    LaunchedEffect(doc) {
+        doc?.let {
+            if (!started) {
+                page = it.startPage
+                started = true
+            } else if (page >= it.pageCount) {
+                page = 0
+            }
+        }
+    }
     var zoom by remember(entry.path, page) { mutableFloatStateOf(1f) }
     var pan0 by remember(entry.path, page) { mutableStateOf(Offset.Zero) }
     val pages = doc?.pageCount ?: 0

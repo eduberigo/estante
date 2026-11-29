@@ -40,6 +40,7 @@ object AppBackup {
         val out = mutableListOf<Pair<String, File>>()
         File(ctx.filesDir, "setlists.json").takeIf { it.exists() }?.let { out.add("setlists.json" to it) }
         File(ctx.filesDir, "historico.tsv").takeIf { it.exists() }?.let { out.add("historico.tsv" to it) }
+        File(ctx.filesDir, "abertos.tsv").takeIf { it.exists() }?.let { out.add("abertos.tsv" to it) }
         File(ctx.filesDir, "classificacao.json").takeIf { it.exists() }?.let { out.add("classificacao.json" to it) }
         File(ctx.filesDir, "fora-do-app.txt").takeIf { it.exists() }?.let { out.add("fora-do-app.txt" to it) }
         File(ctx.filesDir, "setlist-trocas.json").takeIf { it.exists() }?.let { out.add("setlist-trocas.json" to it) }
@@ -85,7 +86,7 @@ object AppBackup {
                 if (e.isDirectory || !e.name.startsWith(prefix)) continue
                 val rel = e.name.removePrefix(prefix)
                 val dst = when {
-                    rel in setOf("setlists.json", "historico.tsv", "classificacao.json", "fora-do-app.txt", "setlist-trocas.json") ->
+                    rel in setOf("setlists.json", "historico.tsv", "abertos.tsv", "classificacao.json", "fora-do-app.txt", "setlist-trocas.json") ->
                         File(ctx.filesDir, rel)
                     rel.startsWith("anotacoes/") && !rel.contains("..") -> File(annDir, rel.removePrefix("anotacoes/"))
                     rel == "prefs/estante.xml" -> File(ctx.dataDir, "shared_prefs/estante.xml")

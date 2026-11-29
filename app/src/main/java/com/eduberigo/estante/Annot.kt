@@ -104,6 +104,20 @@ object AnnStore {
         }
     }
 
+    /** Anotações de um arquivo em texto (para levar a outro aparelho); null se não houver. */
+    fun exportJson(ctx: Context, path: String): String? {
+        val n = load(ctx, path)
+        return if (n.isEmpty()) null else toJson(path, n).toString()
+    }
+
+    /** Grava anotações recebidas de outro aparelho para este arquivo. */
+    fun importJson(ctx: Context, path: String, json: String) {
+        try {
+            save(ctx, path, parse(JSONObject(json)))
+        } catch (_: Exception) {
+        }
+    }
+
     /** Todos os arquivos de anotação (para o backup). */
     fun allFiles(ctx: Context): List<File> = dir(ctx).listFiles()?.filter { it.name.endsWith(".json") }.orEmpty()
 

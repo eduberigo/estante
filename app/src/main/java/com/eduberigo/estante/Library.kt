@@ -20,6 +20,9 @@ data class Setlist(val id: String, val name: String, val items: List<SetItem>)
 /** Uma vez que a partitura ficou aberta tempo suficiente para contar como "tocada". */
 data class Play(val time: Long, val path: String, val seconds: Int)
 
+/** Partitura aberta no leitor (para "Recentes"). */
+data class Opened(val time: Long, val path: String)
+
 /** Setlists automáticos, calculados a partir do histórico. */
 data class AutoSetlist(val id: String, val name: String, val items: List<String>)
 
@@ -32,9 +35,47 @@ class Library(ctx: Context) {
     var history by mutableStateOf(loadHistory())
         private set
 
+    private val openFile = File(ctx.filesDir, "abertos.tsv")
+
+    /** Tudo o que foi aberto no leitor, do mais antigo para o mais novo (até ~5000). */
+    var opened by mutableStateOf(loadOpened())
+        private set
+
+    fun recordOpen(path: String) {
+        val o = Opened(System.currentTimeMillis(), path)
+        opened = (opened + o).takeLast(5000)
+        try {
+            if (opened.size >= 5000 && openFile.length() > 600_000) saveOpened() else openFile.appendText("${o.time}\t${o.path}\n")
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun saveOpened() {
+        try {
+            openFile.writeText(opened.joinToString("") { "${it.time}\t${it.path}\n" })
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadOpened(): List<Opened> = try {
+        if (!openFile.exists()) emptyList() else openFile.readLines().mapNotNull { line ->
+            val p = line.split('\t', limit = 2)
+            if (p.size < 2) null else p[0].toLongOrNull()?.let { Opened(it, p[1]) }
+        }.takeLast(5000)
+    } catch (e: Exception) {
+        emptyList()
+    }
+
     // ---------- setlists ----------
 
     fun get(id: String): Setlist? = setlists.firstOrNull { it.id == id }
+
+    fun createWith(name: String, items: List<SetItem>): Setlist {
+        val s = Setlist(UUID.randomUUID().toString(), name.trim().ifEmpty { "Novo setlist" }, items)
+        setlists = setlists + s
+        saveSetlists()
+        return s
+    }
 
     fun create(name: String, paths: List<String> = emptyList()): Setlist {
         val s = Setlist(UUID.randomUUID().toString(), name.trim().ifEmpty { "Novo setlist" }, paths.map { SetItem(it) })
@@ -147,6 +188,10 @@ class Library(ctx: Context) {
         setlists = setlists.map { sl -> sl.copy(items = sl.items.map { it.copy(path = map(it.path)) }) }
         saveSetlists()
         Ratings.relink(moved)
+        if (opened.any { o -> map(o.path) != o.path }) {
+            opened = opened.map { it.copy(path = map(it.path)) }
+            saveOpened()
+        }
     }
 
     /**
@@ -157,6 +202,10 @@ class Library(ctx: Context) {
         if (map.isEmpty()) return
         setlists = setlists.map { sl -> sl.copy(items = sl.items.map { map[it.path]?.let { n -> it.copy(path = n) } ?: it }) }
         saveSetlists()
+        if (opened.any { it.path in map }) {
+            opened = opened.map { o -> map[o.path]?.let { o.copy(path = it) } ?: o }
+            saveOpened()
+        }
         if (history.any { it.path in map }) {
             history = history.map { p -> map[p.path]?.let { p.copy(path = it) } ?: p }
             try {

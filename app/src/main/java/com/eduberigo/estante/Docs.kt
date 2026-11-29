@@ -47,7 +47,11 @@ interface Doc {
 
 fun openDoc(f: File): Doc? = try {
     when (Fs.kindOf(f)) {
-        Kind.PDF -> PdfDoc(f)
+        Kind.PDF -> {
+            // Anotações de outros apps: confere em segundo plano (a tela recarrega quando a cópia fica pronta).
+            PdfMarks.ensure(f)
+            PdfDoc(f)
+        }
         Kind.IMAGE -> {
             val sib = f.parentFile?.listFiles()
                 ?.filter { it.isFile && !it.name.startsWith(".") && Fs.kindOf(it, false) == Kind.IMAGE && (it == f || !Excluded.has(it.absolutePath)) }
@@ -62,8 +66,9 @@ fun openDoc(f: File): Doc? = try {
 }
 
 class PdfDoc(file: File) : Doc {
+    // Desenha a cópia com as anotações de outros apps, quando houver (ver PdfMarks).
     private val pfd: ParcelFileDescriptor =
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        ParcelFileDescriptor.open(PdfMarks.renderFile(file), ParcelFileDescriptor.MODE_READ_ONLY)
     private val renderer: PdfRenderer = try {
         PdfRenderer(pfd)
     } catch (e: Throwable) {
@@ -224,7 +229,8 @@ object Thumbs {
     }
     private val sem = Semaphore(3)
 
-    private fun key(e: Entry, w: Int) = "${e.path}|${e.modified}|${e.size}|$w"
+    private fun key(e: Entry, w: Int) =
+        "${e.path}|${e.modified}|${e.size}|$w" + if (e.kind == Kind.PDF && PdfMarks.hasCopy(e.file)) "|m${PdfMarks.version[e.path] ?: 0}" else ""
 
     fun cached(e: Entry, w: Int): Bitmap? = mem.get(key(e, w))
 
@@ -245,7 +251,7 @@ object Thumbs {
         }
         val made: Bitmap? = try {
             when (e.kind) {
-                Kind.PDF -> pdfFirstPage(e.file, w)
+                Kind.PDF -> pdfFirstPage(PdfMarks.renderFile(e.file), w)
                 Kind.IMAGE -> decodeImage(e.file, w, w * 3)
                 else -> null
             }

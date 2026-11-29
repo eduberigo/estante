@@ -257,7 +257,11 @@ object Export {
     fun shareFiles(ctx: Context, files: List<File>) {
         if (files.isEmpty()) return
         val uris = ArrayList(files.map { FileProvider.getUriForFile(ctx, ctx.packageName + ".files", it) })
-        val type = if (files.all { it.extension.equals("pdf", true) }) "application/pdf" else "*/*"
+        val type = when {
+            files.all { it.extension.equals("pdf", true) } -> "application/pdf"
+            files.all { it.extension.equals("zip", true) } -> "application/zip"
+            else -> "*/*"
+        }
         val i = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uris[0])
         } else {

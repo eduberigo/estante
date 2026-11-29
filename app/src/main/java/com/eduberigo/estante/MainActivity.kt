@@ -55,8 +55,10 @@ class MainActivity : ComponentActivity() {
         com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
         Excluded.init(applicationContext)
         SetlistRepair.init(applicationContext)
+        PdfMarks.init(applicationContext)
         hasPermission.value = Environment.isExternalStorageManager()
         intent?.getStringExtra("selftest")?.let { SelfTest.run(this, it) }
+        if (savedInstanceState == null) handleIncoming(intent)
         setContent {
             EstanteTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -64,6 +66,23 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncoming(intent)
+    }
+
+    /** Setlist vindo de outro aparelho: compartilhado para o Estante ou aberto com ele (.zip). */
+    private fun handleIncoming(i: Intent?) {
+        val uri: Uri? = when (i?.action) {
+            Intent.ACTION_SEND ->
+                if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                else @Suppress("DEPRECATION") i.getParcelableExtra(Intent.EXTRA_STREAM)
+            Intent.ACTION_VIEW -> i.data
+            else -> null
+        }
+        if (uri != null) Incoming.receive(this, uri)
     }
 
     override fun onResume() {
@@ -217,6 +236,20 @@ class Prefs(ctx: Context) {
         get() = getList("pinned")
         set(v) = putList("pinned", v)
 
+    /** Início: 0 = grade, 1 = lista compacta, 2 = lista lado a lado. */
+    var homeView: Int
+        get() = sp.getInt("homeView", 1)
+        set(v) { sp.edit().putInt("homeView", v).apply() }
+
+    /** Ordem das seções do Início e as que estão minimizadas. */
+    var homeOrder: List<String>
+        get() = getList("homeOrder")
+        set(v) = putList("homeOrder", v)
+
+    var homeCollapsed: List<String>
+        get() = getList("homeCollapsed")
+        set(v) = putList("homeCollapsed", v)
+
     /** Arquivos e pastas favoritos, do mais recente para o mais antigo. */
     var favorites: List<String>
         get() = getList("favorites")
@@ -272,6 +305,25 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
     var reading by remember {
         // Usado pelo teste automático: abrir direto um arquivo no leitor.
         mutableStateOf(activity.intent?.getStringExtra("abrir")?.let { Reading(listOf(File(it)), 0, null) })
+    }
+
+    // Setlist recebido de outro aparelho.
+    Incoming.pending?.let { (zip, pack) ->
+        ImportSetlistDialog(lib, zip, pack) { id ->
+            Incoming.clear()
+            if (id != null) {
+                reading = null
+                explorer.openSet(id)
+            }
+        }
+    }
+    if (Incoming.reading) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            confirmButton = {},
+            title = { Text("Lendo o setlist recebido…") },
+            text = { androidx.compose.material3.LinearProgressIndicator() },
+        )
     }
 
     // Abrir no leitor um arquivo recém-criado (ex.: "PDF criado. Quer abrir agora?" → Abrir).

@@ -136,6 +136,9 @@ fun ReaderScreen(
     val prevSong by rememberUpdatedState(onPrevSong)
     val played by rememberUpdatedState(onPlayed)
 
+    // "Recentes": tudo o que é aberto no leitor.
+    LaunchedEffect(file) { lib.recordOpen(file.absolutePath) }
+
     // Conta como "tocada" se a partitura ficou aberta pelo menos 30 segundos.
     DisposableEffect(file) {
         val start = System.currentTimeMillis()
@@ -147,9 +150,23 @@ fun ReaderScreen(
     var reloadKey by remember { mutableStateOf(0) }
     // Abre o arquivo fora da linha do toque (PDF grande ou pasta com muitas imagens não travam a tela).
     val docState by produceState<Pair<Boolean, Doc?>>(false to null, file, reloadKey) {
-        val d = withContext(Dispatchers.IO) { openDoc(file) }
+        val v0 = PdfMarks.version[file.absolutePath]
+        var d = withContext(Dispatchers.IO) { openDoc(file) }
         value = true to d
-        awaitDispose { d?.close() }
+        try {
+            // PDF com anotações de outro app: quando a cópia com elas fica pronta, troca sem perder a página.
+            androidx.compose.runtime.snapshotFlow { PdfMarks.version[file.absolutePath] }
+                .collect { v ->
+                    if (v == null || v == v0) return@collect
+                    val nd = withContext(Dispatchers.IO) { openDoc(file) } ?: return@collect
+                    val old = d
+                    d = nd
+                    value = true to nd
+                    old?.close()
+                }
+        } finally {
+            d?.close()
+        }
     }
     val doc = docState.second
 
