@@ -169,8 +169,11 @@ try:
             if n in list(p.iter("node")) and p.get("clickable") == "true":
                 best = p
         return best
+    # A lista rolável começa logo abaixo de "+ Novo setlist…" (a barra fica no topo dela).
+    novo = node(r, "Novo setlist")
+    nb = [int(v) for v in re.findall(r"\d+", (row_of(novo) or novo).get("bounds"))]
     rb = [int(v) for v in re.findall(r"\d+", (row_of(rows[0]) or rows[0]).get("bounds"))]
-    top = rb[1]
+    top = nb[3]
     right = rb[2]
     xs = range(int(right - 9 * dens), int(right - 1 * dens))
     def lum(px): return sum(px) / 3
