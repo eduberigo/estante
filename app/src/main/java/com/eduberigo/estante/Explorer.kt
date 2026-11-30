@@ -889,52 +889,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                             },
                                         )
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text(if (state.autoCrop) "Recorte automático: ligado" else "Recorte automático: desligado") },
-                                        leadingIcon = { Icon(painterResource(R.drawable.ic_crop), null) },
-                                        onClick = { menuOpen = false; state.updateAutoCrop(!state.autoCrop) },
-                                    )
-                                    HorizontalDivider()
-                                    Row(
-                                        Modifier.padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text("Texto", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 8.dp))
-                                        OutlinedButton(onClick = { state.updateTextScale(state.textScale - 0.1f) }) { Text("A−") }
-                                        Text(
-                                            "${(state.textScale * 100).toInt()}%",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            modifier = Modifier.padding(horizontal = 8.dp),
-                                        )
-                                        OutlinedButton(onClick = { state.updateTextScale(state.textScale + 0.1f) }) { Text("A+") }
-                                    }
-                                    HorizontalDivider()
-                                    Text(
-                                        "Tamanho das miniaturas",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    )
-                                    ThumbNames.forEachIndexed { i, name ->
-                                        DropdownMenuItem(
-                                            text = { Text((if (state.thumbSize == i) "● " else "○ ") + name) },
-                                            onClick = { state.updateThumbSize(i) },
-                                        )
-                                    }
-                                    HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = { Text(if (fullscreenPref) "Leitor em tela cheia: ligado" else "Leitor em tela cheia: desligado") },
-                                        onClick = {
-                                            fullscreenPref = !fullscreenPref
-                                            Prefs(ctx).readerFullscreen = fullscreenPref
-                                        },
-                                    )
-                                    if (state.atHome) {
-                                        DropdownMenuItem(
-                                            text = { Text("Organizar o Início…") },
-                                            onClick = { menuOpen = false; homeOrderOpen = true },
-                                        )
-                                    }
+                                    // Ações (as mais usadas primeiro)
                                     Undo.stack.lastOrNull()?.let { last ->
                                         DropdownMenuItem(
                                             text = { Text("Desfazer: ${last.label}") },
@@ -944,9 +899,19 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                             },
                                         )
                                     }
+                                    if (state.atHome) {
+                                        DropdownMenuItem(
+                                            text = { Text("Organizar o Início…") },
+                                            onClick = { menuOpen = false; homeOrderOpen = true },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Lixeira…") },
                                         onClick = { menuOpen = false; trashOpen = true },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Backup…") },
+                                        onClick = { menuOpen = false; backup = true },
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Receber setlist de outro aparelho…") },
@@ -960,22 +925,72 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         onClick = { menuOpen = false; excludedOpen = true },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Testar pedal…") },
-                                        onClick = { menuOpen = false; pedalTest = true },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Backup…") },
-                                        onClick = { menuOpen = false; backup = true },
-                                    )
-                                    DropdownMenuItem(
                                         text = { Text("Atualizar") },
                                         onClick = { menuOpen = false; state.reloadTick++ },
+                                    )
+                                    HorizontalDivider()
+                                    // Configurações
+                                    DropdownMenuItem(
+                                        text = { Text(if (state.autoCrop) "Recorte automático: ligado" else "Recorte automático: desligado") },
+                                        leadingIcon = { Icon(painterResource(R.drawable.ic_crop), null) },
+                                        onClick = { menuOpen = false; state.updateAutoCrop(!state.autoCrop) },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (fullscreenPref) "Leitor em tela cheia: ligado" else "Leitor em tela cheia: desligado") },
+                                        onClick = {
+                                            fullscreenPref = !fullscreenPref
+                                            Prefs(ctx).readerFullscreen = fullscreenPref
+                                        },
+                                    )
+                                    Row(
+                                        Modifier.padding(horizontal = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("Texto", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 8.dp))
+                                        OutlinedButton(onClick = { state.updateTextScale(state.textScale - 0.1f) }) { Text("A−") }
+                                        Text(
+                                            "${(state.textScale * 100).toInt()}%",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                        )
+                                        OutlinedButton(onClick = { state.updateTextScale(state.textScale + 0.1f) }) { Text("A+") }
+                                    }
+                                    // Miniaturas: uma linha com − / +
+                                    Row(
+                                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("Miniaturas", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 8.dp))
+                                        OutlinedButton(
+                                            enabled = state.thumbSize > 0,
+                                            onClick = { state.updateThumbSize(state.thumbSize - 1) },
+                                        ) { Text("−") }
+                                        Text(
+                                            ThumbNames[state.thumbSize],
+                                            style = MaterialTheme.typography.labelMedium,
+                                            modifier = Modifier.padding(horizontal = 8.dp),
+                                        )
+                                        OutlinedButton(
+                                            enabled = state.thumbSize < ThumbNames.lastIndex,
+                                            onClick = { state.updateThumbSize(state.thumbSize + 1) },
+                                        ) { Text("+") }
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Testar pedal…") },
+                                        onClick = { menuOpen = false; pedalTest = true },
                                     )
                                     HorizontalDivider()
                                     volumes.forEach { v ->
                                         DropdownMenuItem(
                                             text = { Text(v.label) },
-                                            leadingIcon = { Icon(painterResource(R.drawable.ic_storage), null) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    painterResource(
+                                                        if (v.dir.absolutePath.startsWith("/storage/emulated")) R.drawable.ic_device else R.drawable.ic_storage
+                                                    ),
+                                                    null,
+                                                )
+                                            },
                                             onClick = { menuOpen = false; state.navigate(v.dir) },
                                         )
                                     }

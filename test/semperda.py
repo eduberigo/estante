@@ -87,9 +87,10 @@ try:
         doc = pdfium.PdfDocument(f"out/sp/{name}")
         res = []
         for i in range(len(doc)):
-            img = doc[i].render(scale=0.5).to_pil().convert("L")
+            # (página em branco = tudo branco; linhas finas ficam cinza-claro na redução, por isso < 245)
+            img = doc[i].render(scale=1.0).to_pil().convert("L")
             px = list(img.getdata())
-            dark = sum(1 for p in px if p < 128) / len(px)
+            dark = sum(1 for p in px if p < 245) / len(px)
             res.append(dark)
         check(f"{name}: todas as páginas aparecem (nada em branco)", all(d > 0.005 for d in res), " ".join(f"{d:.1%}" for d in res))
 except Exception as e:

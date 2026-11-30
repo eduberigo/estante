@@ -72,6 +72,25 @@ def tap(want, exact=False, long=False, wait=2.0):
     return True
 
 
+def menu(item):
+    """Abre o ⋮ e toca no item (rola o menu se precisar)."""
+    tap("Mais")
+    for _ in range(4):
+        r = dump()
+        if node(r, item, exact=True) is not None:
+            b = [int(v) for v in re.findall(r"\d+", node(r, item, exact=True).get("bounds"))]
+            if b[3] - b[1] > 10:
+                return tap(item, exact=True)
+        a = node(r, "Lixeira…", exact=True) or node(r, "Atualizar", exact=True)
+        if a is None:
+            break
+        b = [int(v) for v in re.findall(r"\d+", a.get("bounds"))]
+        x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+        sh(f"input swipe {x} {y} {x} {max(5, y - 300)} 300"); time.sleep(1)
+    print(f"   (menu: não achei '{item}')")
+    return False
+
+
 def check(name, ok, extra=""):
     print(f"{'OK   ' if ok else 'FALHA'} {name}{(' — ' + extra) if extra else ''}", flush=True)
 
@@ -221,8 +240,7 @@ tap("Ver em lista")
 tap("Garota de Ipanema", long=True)
 tap("Opções")
 tap("Tirar do app")
-tap("Mais")
-tap("Backup…", exact=True)
+menu("Backup…")
 tap("Fazer backup", exact=True, wait=4)
 t = texts(dump())
 check("backup dos dados do app criado", any("Backup do app salvo" in v for v in t))
@@ -243,8 +261,7 @@ tap("Mais")
 tap("Fora do app")
 tap("Trazer de volta")
 tap("Fechar", exact=True)
-tap("Mais")
-tap("Backup…", exact=True)
+menu("Backup…")
 tap("Restaurar…", exact=True)
 tap("estante-app_", wait=10)
 start(f'--es pasta "{A}/Casamentos"')
