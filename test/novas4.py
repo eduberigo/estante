@@ -91,7 +91,9 @@ P = f"{C}/Perfect - Ed Sheeran - X - pop - G - 95.pdf"
 sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{C}" --es abrir "{P}"')
 time.sleep(40)                       # aberta 30 s ou mais = tocada
+print("   leitor:", texts()[:8], sh("dumpsys window | grep -m1 mCurrentFocus").strip())
 sh("input keyevent 4"); time.sleep(3)
+print("   depois do voltar:", texts()[:12], sh("dumpsys window | grep -m1 mCurrentFocus").strip())
 scroll_to("Tocadas por período")
 t = texts()
 check("Início mostra Tocadas por período", any(v.startswith("Tocadas por período") for v in t) and any("1 música(s)" in v for v in t), str([v for v in t if "música(s)" in v][:2]))
