@@ -3,5 +3,6 @@
 case "$1" in
   botoes) bash test/botoes.sh "${2:-2400}" ;;
   novas) bash test/novas.sh ;;
+  tocadas) SO=novas4 bash test/novas.sh ;;
   *) bash test/smoke.sh; bash test/novas.sh; bash test/botoes.sh "${2:-2400}" ;;
 esac

@@ -9,6 +9,7 @@ adb shell appops set --uid $PKG MANAGE_EXTERNAL_STORAGE allow
 adb shell mkdir -p "/sdcard/Partituras/Casamentos"
 for f in test/pdfs/*; do adb push "$f" "/sdcard/Partituras/Casamentos/" >/dev/null; done
 adb shell "rm -rf /sdcard/Documents/Estante"
+if [ -n "$SO" ]; then python3 -u test/$SO.py 2>&1 | tee out/$SO.txt; exit 0; fi
 python3 -u test/semperda.py 2>&1 | tee out/semperda.txt
 python3 -u test/novas2.py 2>&1 | tee out/novas2.txt
 python3 -u test/novas.py 2>&1 | tee out/novas.txt

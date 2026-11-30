@@ -67,6 +67,17 @@ def tap(want, exact=False, long=False, wait=2.0):
     return True
 
 
+def scroll_to(text, tries=8):
+    """Rola o Início até o texto aparecer."""
+    m = re.search(r"(\d+)x(\d+)", sh("wm size").strip().splitlines()[-1])
+    W, H = int(m.group(1)), int(m.group(2))
+    for _ in range(tries):
+        if any(v.startswith(text) for v in texts()):
+            return True
+        sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 400"); time.sleep(1.2)
+    return False
+
+
 def check(name, ok, extra=""):
     print(f"{'OK   ' if ok else 'FALHA'} {name}{(' — ' + extra) if extra else ''}", flush=True)
 
@@ -81,6 +92,7 @@ sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{C}" --es abrir "{P}"')
 time.sleep(40)                       # aberta 30 s ou mais = tocada
 sh("input keyevent 4"); time.sleep(3)
+scroll_to("Tocadas por período")
 t = texts()
 check("Início mostra Tocadas por período", any(v.startswith("Tocadas por período") for v in t) and any("1 música(s)" in v for v in t), str([v for v in t if "música(s)" in v][:2]))
 tap("Tocadas por período", wait=3)
@@ -96,6 +108,7 @@ check("cruzeiro criado e escolhido", any(v.startswith("Cruzeiro ") for v in t) a
 sh(f'am start -n {PKG}/.MainActivity --es abrir "{P}"')
 time.sleep(40)
 sh("input keyevent 4"); time.sleep(3)
+scroll_to("Tocadas por período")
 tap("Tocadas por período", wait=3)
 t = texts()
 check("reabrir em menos de 30 min conta como a mesma vez", any(v == "1×" for v in t) and not any(v == "2×" for v in t))
