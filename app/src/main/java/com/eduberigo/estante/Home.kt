@@ -64,6 +64,7 @@ object HomeSections {
         "sets" to "Setlists",
         "auto" to "Setlists automáticos",
         "recent" to "Recentes",
+        "played" to "Tocadas por período",
         "rating" to "Classificação",
         "browse" to "Navegar por",
         "storage" to "Armazenamento",
@@ -248,6 +249,18 @@ internal fun HomeContent(
                     if (collapsed) continue
                     if (recents.isEmpty()) full("e-recent") { HintText("As partituras que você abrir aparecem aqui, com o dia e a hora.") }
                     fileTile("r:", recents.map { (p, t) -> Fs.entryOrMissing(File(p)) to whenText(t) })
+                }
+                "played" -> {
+                    full("h-played") {
+                        HomeHeader(title, null, collapsed, { state.toggleCollapsed(sec) }, "Ver", { state.openPlayed() })
+                    }
+                    if (collapsed) continue
+                    val (pname, from, to) = Played.range()
+                    val songs = Played.songs(lib.history, from, to)
+                    iconTile(
+                        "played-now", R.drawable.ic_setlist, pname,
+                        "${songs.size} música(s)" + songs.count { it.count > 1 }.let { if (it > 0) " • $it repetida(s)" else "" },
+                    ) { state.openPlayed() }
                 }
                 "rating" -> {
                     full("h-rating") { HomeHeader(title, null, collapsed, { state.toggleCollapsed(sec) }) }

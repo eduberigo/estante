@@ -232,7 +232,21 @@ class ExplorerState(private val prefs: Prefs) {
         private set
 
     /** Dentro de uma pasta de verdade (não Início, setlist nem navegação por artista…). */
-    val inFolder: Boolean get() = !atHome && openSetlist == null && browse == null && ratingView == null && !recentView
+    val inFolder: Boolean get() = !atHome && openSetlist == null && browse == null && ratingView == null && !recentView && !playedView
+
+    /** Tela "Tocadas por período". */
+    var playedView by mutableStateOf(false)
+        private set
+
+    fun openPlayed() {
+        selected = null
+        openSetlist = null
+        browse = null
+        ratingView = null
+        recentView = false
+        playedView = true
+        atHome = false
+    }
 
     /** Tela "Recentes" (o que foi aberto, separado por dia). */
     var recentView by mutableStateOf(false)
@@ -244,6 +258,7 @@ class ExplorerState(private val prefs: Prefs) {
         browse = null
         ratingView = null
         recentView = true
+        playedView = false
         atHome = false
     }
 
@@ -280,6 +295,7 @@ class ExplorerState(private val prefs: Prefs) {
         openSetlist = null
         browse = null
         recentView = false
+        playedView = false
         ratingView = n
         atHome = false
     }
@@ -311,6 +327,7 @@ class ExplorerState(private val prefs: Prefs) {
         openSetlist = null
         ratingView = null
         recentView = false
+        playedView = false
         browse = k
         browseGroup = null
         atHome = false
@@ -322,6 +339,7 @@ class ExplorerState(private val prefs: Prefs) {
         browse = null
         ratingView = null
         recentView = false
+        playedView = false
         atHome = false
     }
 
@@ -357,6 +375,7 @@ class ExplorerState(private val prefs: Prefs) {
         browse = null
         ratingView = null
         recentView = false
+        playedView = false
     }
 
     fun goHome() {
@@ -366,6 +385,7 @@ class ExplorerState(private val prefs: Prefs) {
         browse = null
         ratingView = null
         recentView = false
+        playedView = false
     }
 
     fun toggleGrid() {
@@ -671,6 +691,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             state.openSetlist != null -> state.goHome()
             state.ratingView != null -> state.goHome()
             state.recentView -> state.goHome()
+            state.playedView -> state.goHome()
             state.browse != null && state.browseGroup != null -> state.browseGroup = null
             state.browse != null -> state.goHome()
             state.isPinned(state.dir.absolutePath) || atVolumeRoot -> state.goHome()
@@ -706,7 +727,11 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         state.selected = Fs.entry(f)
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalSelection provides state.selection.takeIf { it.isNotEmpty() }) {
+    val playedCounts = remember(lib.history, Played.active, Played.periods) { Played.counts(lib.history) }
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalSelection provides state.selection.takeIf { it.isNotEmpty() },
+        LocalPlayed provides playedCounts,
+    ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bigScreen = maxWidth >= 600.dp
         val portrait = maxHeight >= maxWidth
@@ -771,6 +796,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                             state.searching -> SearchField(state)
                             state.atHome -> Text("Início")
                             state.recentView -> Text("Recentes")
+                            state.playedView -> Text("Tocadas por período")
                             state.ratingView != null -> Text("★".repeat(state.ratingView!!) + "  ${state.ratingView} estrela(s)")
                             state.browse != null -> Text(
                                 state.browseGroup ?: "Por ${state.browse!!.label.lowercase()}",
@@ -1050,6 +1076,17 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         state.navigate(volumes.first().dir)
                                     },
                                     onOrganize = { homeOrderOpen = true },
+                                )
+                                state.playedView -> PlayedContent(
+                                    state, lib, ctx, ::click, ::longClick,
+                                    onSaveSetlist = { title, paths ->
+                                        val ok = paths.filter { File(it).exists() }
+                                        if (ok.isNotEmpty()) {
+                                            val sl = lib.create(title, ok)
+                                            Toast.makeText(ctx, "Setlist \"${sl.name}\" criado com ${ok.size} música(s)", Toast.LENGTH_LONG).show()
+                                            state.openSet(sl.id)
+                                        }
+                                    },
                                 )
                                 state.recentView -> RecentContent(
                                     state, lib, ::click, ::longClick,
@@ -2120,6 +2157,15 @@ internal fun ListItemRow(
         // Coluna de classificação: toque numa estrela para dar a nota (tocar na mesma nota apaga).
         // Durante a seleção múltipla as estrelas só aparecem (o toque marca/desmarca o item).
         if (e.kind != Kind.DIR) {
+            // Já tocada no período escolhido (cruzeiro / últimos dias)?
+            LocalPlayed.current[Played.key(e.path)]?.let { n ->
+                Text(
+                    "▶ $n×",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (n >= 3) androidx.compose.ui.graphics.Color(0xFFE65100) else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
             ListStars(Ratings.of(e.path), enabled = sel == null) { n -> Ratings.set(listOf(e.path), n) }
         }
         if (fav) {
