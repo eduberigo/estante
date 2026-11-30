@@ -115,6 +115,7 @@ tap("Ver", exact=True, wait=3)
 t = texts()
 check("reabrir em menos de 30 min conta como a mesma vez", any(v == "1×" for v in t) and not any(v == "2×" for v in t))
 # marca nas listas
+sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --es pasta "{C}"')
 time.sleep(4)
 tap("Ver em lista")
