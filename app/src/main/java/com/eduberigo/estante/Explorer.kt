@@ -487,6 +487,8 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var pedalTest by remember { mutableStateOf(false) }
     var excludedOpen by remember { mutableStateOf(false) }
     var homeOrderOpen by remember { mutableStateOf(false) }
+    var trashOpen by remember { mutableStateOf(false) }
+    val snack = remember { androidx.compose.material3.SnackbarHostState() }
     val pickSetlist = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) Incoming.receive(ctx, uri) }
@@ -500,6 +502,70 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         scope.launch { SearchIndex.ensure(ctx, state.searchRoots(volumes), force = true) { }; state.indexVersion++ }
     }
 
+    fun bringBack(paths: List<String>) {
+        Excluded.remove(paths)
+        state.reloadTick++
+        reindex()
+    }
+
+    /** Caminhos mudaram (mover, renomear, restaurar…): setlists, anotações, estrelas e listas acompanham. */
+    fun relinkAll(map: Map<String, String>) {
+        if (map.isEmpty()) return
+        lib.relink(map)
+        AnnStore.relink(ctx, map)
+        state.relink(map)
+        Excluded.relink(map)
+    }
+
+    /** Desfaz uma ação de arquivo. */
+    suspend fun undo(a: Act) {
+        when (a) {
+            is Act.Trashed -> {
+                val items = a.moved.map { (orig, t) -> FileOps.TrashItem(File(t), orig, 0L, 0L) }.filter { it.file.exists() }
+                val r = FileOps.restore(items, volumes)
+                // Se o lugar original foi ocupado nesse meio-tempo, voltou como "nome (2)".
+                relinkAll(items.mapNotNull { i -> r.moved[i.file.absolutePath]?.takeIf { it != i.original }?.let { i.original!! to it } }.toMap())
+            }
+            is Act.Moved -> {
+                val back = LinkedHashMap<String, String>()
+                a.moved.forEach { (src, dst) ->
+                    val r = FileOps.move(listOf(dst), File(src).parentFile!!.apply { mkdirs() })
+                    back.putAll(r.moved)
+                }
+                relinkAll(back)
+            }
+            is Act.Copied -> FileOps.trash(a.created.filter { File(it).exists() }, volumes)
+            is Act.Renamed -> {
+                val to = File(a.to)
+                val from = File(a.from)
+                if (to.exists() && !from.exists() && to.renameTo(from)) relinkAll(mapOf(a.to to a.from))
+            }
+            is Act.LeftApp -> bringBack(a.paths)
+            is Act.Restored -> FileOps.trash(a.moved.values.filter { File(it).exists() }, volumes)
+        }
+        state.selection = emptySet()
+        state.reloadTick++
+        reindex()
+    }
+
+    /** Aviso no rodapé com "Desfazer" (a ação também fica em ⋮ → Desfazer). */
+    fun announce(msg: String, act: Act?) {
+        if (act != null) Undo.push(act)
+        scope.launch {
+            snack.currentSnackbarData?.dismiss()
+            val r = snack.showSnackbar(
+                msg,
+                actionLabel = if (act != null) "Desfazer" else null,
+                withDismissAction = true,
+                duration = androidx.compose.material3.SnackbarDuration.Long,
+            )
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed && act != null && Undo.take(act)) {
+                undo(act)
+                snack.showSnackbar("Desfeito: ${act.label}", duration = androidx.compose.material3.SnackbarDuration.Short)
+            }
+        }
+    }
+
     /** Tira do app (não apaga do aparelho): some das listas, da busca e da navegação. */
     fun excludeFromApp(paths: List<String>) {
         if (paths.isEmpty()) return
@@ -510,18 +576,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         if (state.searching) state.results = state.results.filterNot { Excluded.has(it.path) }
         state.reloadTick++
         state.indexVersion++
-        Toast.makeText(
-            ctx,
-            "Fora do app: ${paths.size} ${if (paths.size == 1) "item" else "itens"}. Continuam no aparelho. " +
-                "Para trazer de volta: menu ⋮ → Fora do app.",
-            Toast.LENGTH_LONG,
-        ).show()
-    }
-
-    fun bringBack(paths: List<String>) {
-        Excluded.remove(paths)
-        state.reloadTick++
-        reindex()
+        announce(
+            "Fora do app: ${paths.size} ${if (paths.size == 1) "item" else "itens"} (continuam no aparelho)",
+            Act.LeftApp(paths),
+        )
     }
 
     // Ao voltar para o app (arquivos podem ter mudado em outro app): atualiza o índice.
@@ -690,6 +748,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         }
 
         Scaffold(
+            snackbarHost = { androidx.compose.material3.SnackbarHost(snack) },
             topBar = {
                 if (state.selection.isNotEmpty()) {
                     SelectionTopBar(
@@ -876,6 +935,19 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                             onClick = { menuOpen = false; homeOrderOpen = true },
                                         )
                                     }
+                                    Undo.stack.lastOrNull()?.let { last ->
+                                        DropdownMenuItem(
+                                            text = { Text("Desfazer: ${last.label}") },
+                                            onClick = {
+                                                menuOpen = false
+                                                Undo.pop()?.let { a -> scope.launch { undo(a); snack.showSnackbar("Desfeito: ${a.label}") } }
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("Lixeira…") },
+                                        onClick = { menuOpen = false; trashOpen = true },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Receber setlist de outro aparelho…") },
                                         onClick = {
@@ -1039,18 +1111,18 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                     state.clip = null
                                     scope.launch {
                                         val r = if (c.move) FileOps.move(c.paths, dest) else FileOps.copy(c.paths, dest)
-                                        lib.relink(r.moved)
-                                        AnnStore.relink(ctx, r.moved)
-                                        state.relink(r.moved)
-                                        if (c.move) Excluded.relink(r.moved)
+                                        relinkAll(r.moved)
                                         state.reloadTick++
                                         reindex(r.moved.keys)
-                                        Toast.makeText(
-                                            ctx,
+                                        announce(
                                             "${if (c.move) "Movidos" else "Copiados"}: ${r.done}" +
                                                 if (r.failed.isNotEmpty()) " • falharam: ${r.failed.joinToString()}" else "",
-                                            Toast.LENGTH_LONG,
-                                        ).show()
+                                            when {
+                                                r.done == 0 -> null
+                                                c.move -> Act.Moved(r.moved)
+                                                else -> Act.Copied(r.created)
+                                            },
+                                        )
                                     }
                                 },
                                 onCancel = { state.clip = null },
@@ -1148,6 +1220,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                         AnnStore.relink(ctx, moved)
                         state.relink(moved)
                         Excluded.relink(moved)
+                        announce("Renomeado para \"${dst.name}\"", Act.Renamed(f.absolutePath, dst.absolutePath))
                         if (state.selected?.path == f.absolutePath) state.selected = Fs.entry(dst)
                         state.reloadTick++
                         if (state.searching) state.results = state.results.map { if (it.path == f.absolutePath) Fs.entry(dst) else it }
@@ -1169,8 +1242,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                 title = { Text("Apagar ${ps.size} ${if (ps.size == 1) "item" else "itens"}?") },
                 text = {
                     Text(
-                        "Vão para a pasta Estante-Lixeira (na raiz da memória ou do cartão). " +
-                            "Dá para recuperar de lá; para apagar de vez, apague essa pasta."
+                        "Vão para a Lixeira do Estante. Dá para desfazer logo em seguida, ou restaurar depois em ⋮ → Lixeira."
                     )
                 },
                 confirmButton = {
@@ -1181,11 +1253,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                             val r = FileOps.trash(ps, volumes)
                             state.reloadTick++
                             reindex(r.moved.keys)
-                            Toast.makeText(
-                                ctx,
+                            announce(
                                 "Na lixeira: ${r.done}" + if (r.failed.isNotEmpty()) " • falharam: ${r.failed.joinToString()}" else "",
-                                Toast.LENGTH_LONG,
-                            ).show()
+                                if (r.done > 0) Act.Trashed(r.moved) else null,
+                            )
                         }
                     }) { Text("Apagar") }
                 },
@@ -1326,6 +1397,25 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             )
         }
         if (homeOrderOpen) HomeOrderDialog(state) { homeOrderOpen = false }
+        if (trashOpen) {
+            TrashDialog(
+                volumes = volumes,
+                onRestore = { items ->
+                    val r = FileOps.restore(items, volumes)
+                    // Restaurado em lugar diferente do original ("nome (2)" ou "Restaurados da lixeira").
+                    relinkAll(items.mapNotNull { i -> val d = r.moved[i.file.absolutePath]; if (i.original != null && d != null && d != i.original) i.original to d else null }.toMap())
+                    state.reloadTick++
+                    reindex()
+                    announce("Restaurados: ${r.done}" + if (r.failed.isNotEmpty()) " • falharam: ${r.failed.joinToString()}" else "",
+                        if (r.done > 0) Act.Restored(r.moved) else null)
+                },
+                onDeleteForever = { items ->
+                    val r = FileOps.deleteForever(items)
+                    announce("Apagados de vez: ${r.done}", null)
+                },
+                onDismiss = { trashOpen = false },
+            )
+        }
         if (excludedOpen) {
             ExcludedDialog(
                 onBringBack = { bringBack(it) },

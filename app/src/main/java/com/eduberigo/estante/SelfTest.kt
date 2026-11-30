@@ -174,6 +174,10 @@ object SelfTest {
                 Export.imagesToPdf(listOf(a, b, c), File(dir, "salvar.pdf"))
                 Flatten.process(ctx, a, File(dir, "exportar.pdf"), Flatten.Opts(true, true, false, true))
                 Export.merge(ctx, listOf(a to "a", b to "b"), File(dir, "juntar.pdf"), Flatten.Opts(true, true, false, true))
+                // Imagens trazidas pelo teste (JPEG em cinza, JPEG CMYK, PNG colorido…), uma página cada.
+                File(android.os.Environment.getExternalStorageDirectory(), "Partituras/semperda-in").listFiles()
+                    ?.filter { it.isFile }?.sortedBy { it.name }?.takeIf { it.isNotEmpty() }
+                    ?.let { Export.imagesToPdf(it, File(dir, "extras.pdf")) }
                 Log.i(tag, "PRONTO ${dir.absolutePath}")
             } catch (e: Throwable) {
                 Log.e(tag, "FALHOU", e)

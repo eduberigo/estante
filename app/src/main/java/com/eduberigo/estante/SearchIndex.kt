@@ -65,7 +65,7 @@ object SearchIndex {
                 if (Excluded.has(root.absolutePath)) continue
                 root.walkTopDown()
                     // Pastas tiradas do app (fora do app) não são lidas.
-                    .onEnter { it == root || (!it.name.startsWith(".") && !Excluded.has(it.absolutePath)) }
+                    .onEnter { it == root || (!it.name.startsWith(".") && it.name != "Estante-Lixeira" && !Excluded.has(it.absolutePath)) }
                     .forEach { f ->
                         ensureActive()
                         if (f.isFile && !f.name.startsWith(".") && Fs.kindOf(f, false) != Kind.OTHER &&

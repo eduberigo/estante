@@ -54,8 +54,14 @@ object ImagePages {
             }
             if (orient == ExifInterface.ORIENTATION_NORMAL || orient == ExifInterface.ORIENTATION_UNDEFINED) {
                 try {
-                    // Os bytes do JPEG entram como estão (sem recomprimir).
-                    return img.inputStream().use { JPEGFactory.createFromStream(doc, it) }
+                    // Os bytes do JPEG entram como estão (sem recomprimir). O tipo de cor (cinza ou cores) vem do
+                    // próprio JPEG: a biblioteca de PDF marcava tudo como colorido, e JPEG em cinza saía em branco.
+                    val bytes = img.readBytes()
+                    val info = jpegInfo(bytes)
+                    if (info != null && info.bits == 8 && (info.comps == 1 || info.comps == 3) && info.w > 0 && info.h > 0) {
+                        val cs = if (info.comps == 1) PDDeviceGray.INSTANCE else com.tom_roush.pdfbox.pdmodel.graphics.color.PDDeviceRGB.INSTANCE
+                        return PDImageXObject(doc, ByteArrayInputStream(bytes), COSName.DCT_DECODE, info.w, info.h, 8, cs)
+                    }
                 } catch (_: Throwable) {
                 }
             }
@@ -66,6 +72,29 @@ object ImagePages {
         } finally {
             bmp.recycle()
         }
+    }
+
+    private class JpegInfo(val w: Int, val h: Int, val comps: Int, val bits: Int)
+
+    /** Lê largura, altura e número de cores do cabeçalho do JPEG (só JPEG comum ou progressivo). */
+    private fun jpegInfo(b: ByteArray): JpegInfo? {
+        fun u(i: Int) = b[i].toInt() and 0xFF
+        if (b.size < 4 || u(0) != 0xFF || u(1) != 0xD8) return null
+        var i = 2
+        while (i + 9 < b.size) {
+            if (u(i) != 0xFF) { i++; continue }
+            val m = u(i + 1)
+            if (m == 0xFF) { i++; continue }
+            if (m == 0x01 || m in 0xD0..0xD8) { i += 2; continue }
+            if (m == 0xD9 || m == 0xDA) return null
+            val len = (u(i + 2) shl 8) or u(i + 3)
+            if (m == 0xC0 || m == 0xC1 || m == 0xC2) {
+                return JpegInfo(w = (u(i + 7) shl 8) or u(i + 8), h = (u(i + 5) shl 8) or u(i + 6), comps = u(i + 9), bits = u(i + 4))
+            }
+            if (m in 0xC3..0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) return null // tipos raros: decodifica
+            i += 2 + len
+        }
+        return null
     }
 
     /** Imagem inteira, já na posição certa (EXIF), sem reduzir (a não ser acima de ~36 MP). */

@@ -13,6 +13,24 @@ def check(name, ok, extra=""):
 
 
 print("==== SEM PERDA")
+# Imagens "de verdade" de partitura digitalizada: JPEG em cinza (1 cor), JPEG CMYK, PNG colorido, PNG preto e branco.
+from PIL import Image, ImageDraw
+os.makedirs("out/in", exist_ok=True)
+def score(mode, size, fill):
+    im = Image.new(mode, size, fill)
+    d = ImageDraw.Draw(im)
+    for i in range(12):
+        y = 80 + i * (size[1] - 160) // 12
+        for k in range(5):
+            d.line([(60, y + k * 8), (size[0] - 60, y + k * 8)], fill=0 if mode in ("L", "1") else (0, 0, 0) if mode == "RGB" else (0, 0, 0, 255), width=2)
+    return im
+score("L", (1240, 1754), 255).save("out/in/1-cinza.jpg", quality=80)
+score("RGB", (1240, 1754), (255, 255, 255)).convert("CMYK").save("out/in/2-cmyk.jpg", quality=85)
+score("RGB", (1000, 1400), (250, 245, 230)).save("out/in/3-cor.png")
+score("1", (1240, 1754), 1).save("out/in/4-pb.png")
+adb("shell", "rm -rf /sdcard/Partituras/semperda-in; mkdir -p /sdcard/Partituras/semperda-in")
+for f in sorted(os.listdir("out/in")):
+    adb("push", f"out/in/{f}", f"/sdcard/Partituras/semperda-in/{f}")
 adb("shell", "logcat", "-c")
 adb("shell", f"am force-stop {PKG}")
 adb("shell", f"am start -n {PKG}/.MainActivity --ez semperda true")
@@ -25,7 +43,7 @@ for _ in range(60):
         break
 print(log[-1500:])
 os.makedirs("out/sp", exist_ok=True)
-for f in ["a.jpg", "b.png", "c.jpg", "salvar.pdf", "exportar.pdf", "juntar.pdf"]:
+for f in ["a.jpg", "b.png", "c.jpg", "salvar.pdf", "exportar.pdf", "juntar.pdf", "extras.pdf"]:
     adb("pull", f"{D}/{f}", f"out/sp/{f}")
 from pypdf import PdfReader
 
@@ -62,4 +80,18 @@ try:
     check("tamanho do PDF parecido com o das imagens", sz < orig * 2.5, f"PDF {sz // 1024} KB, imagens {orig // 1024} KB")
 except Exception as ex:
     check("Juntar", False, str(ex))
+# Desenha as páginas com o pdfium (o mesmo motor do leitor de PDF do Android): nenhuma pode sair em branco.
+try:
+    import pypdfium2 as pdfium
+    for name in ["salvar.pdf", "juntar.pdf", "extras.pdf"]:
+        doc = pdfium.PdfDocument(f"out/sp/{name}")
+        res = []
+        for i in range(len(doc)):
+            img = doc[i].render(scale=0.5).to_pil().convert("L")
+            px = list(img.getdata())
+            dark = sum(1 for p in px if p < 128) / len(px)
+            res.append(dark)
+        check(f"{name}: todas as páginas aparecem (nada em branco)", all(d > 0.005 for d in res), " ".join(f"{d:.1%}" for d in res))
+except Exception as e:
+    check("desenhar as páginas", False, str(e))
 print("==== FIM SEM PERDA")

@@ -2,7 +2,7 @@
 # Prepara os arquivos de teste e confere as funções novas pela tela.
 PKG=com.eduberigo.estante
 mkdir -p out
-pip install -q pillow pypdf 2>/dev/null || pip install -q --break-system-packages pillow pypdf 2>/dev/null
+pip install -q pillow pypdf pypdfium2 2>/dev/null || pip install -q --break-system-packages pillow pypdf pypdfium2 2>/dev/null
 adb install -r app/build/outputs/apk/release/app-release.apk >/dev/null 2>&1
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell appops set --uid $PKG MANAGE_EXTERNAL_STORAGE allow
@@ -12,3 +12,4 @@ adb shell "rm -rf /sdcard/Documents/Estante"
 python3 -u test/semperda.py 2>&1 | tee out/semperda.txt
 python3 -u test/novas2.py 2>&1 | tee out/novas2.txt
 python3 -u test/novas.py 2>&1 | tee out/novas.txt
+python3 -u test/novas3.py 2>&1 | tee out/novas3.txt
