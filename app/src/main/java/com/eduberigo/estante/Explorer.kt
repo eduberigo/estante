@@ -209,7 +209,7 @@ class ExplorerState(private val prefs: Prefs) {
             for ((a, b) in moved) if (p.startsWith("$a/")) return b + p.removePrefix(a)
             return p
         }
-        favorites = favorites.map(::map)
+        favorites = favorites.map(::map).distinct()
         favSet = favorites.toHashSet()
         prefs.favorites = favorites
         pinned = pinned.map(::map)
@@ -232,7 +232,22 @@ class ExplorerState(private val prefs: Prefs) {
         private set
 
     /** Dentro de uma pasta de verdade (não Início, setlist nem navegação por artista…). */
-    val inFolder: Boolean get() = !atHome && openSetlist == null && browse == null && ratingView == null && !recentView && !playedView
+    val inFolder: Boolean get() = !atHome && openSetlist == null && browse == null && ratingView == null && !recentView && !playedView && !dupView
+
+    /** Tela "Unificar cópias". */
+    var dupView by mutableStateOf(false)
+        private set
+
+    fun openDup() {
+        selected = null
+        openSetlist = null
+        browse = null
+        ratingView = null
+        recentView = false
+        playedView = false
+        dupView = true
+        atHome = false
+    }
 
     /** Tela "Tocadas por período". */
     var playedView by mutableStateOf(false)
@@ -245,6 +260,7 @@ class ExplorerState(private val prefs: Prefs) {
         ratingView = null
         recentView = false
         playedView = true
+        dupView = false
         atHome = false
     }
 
@@ -259,6 +275,7 @@ class ExplorerState(private val prefs: Prefs) {
         ratingView = null
         recentView = true
         playedView = false
+        dupView = false
         atHome = false
     }
 
@@ -296,6 +313,7 @@ class ExplorerState(private val prefs: Prefs) {
         browse = null
         recentView = false
         playedView = false
+        dupView = false
         ratingView = n
         atHome = false
     }
@@ -328,6 +346,7 @@ class ExplorerState(private val prefs: Prefs) {
         ratingView = null
         recentView = false
         playedView = false
+        dupView = false
         browse = k
         browseGroup = null
         atHome = false
@@ -340,6 +359,7 @@ class ExplorerState(private val prefs: Prefs) {
         ratingView = null
         recentView = false
         playedView = false
+        dupView = false
         atHome = false
     }
 
@@ -376,6 +396,7 @@ class ExplorerState(private val prefs: Prefs) {
         ratingView = null
         recentView = false
         playedView = false
+        dupView = false
     }
 
     fun goHome() {
@@ -386,6 +407,7 @@ class ExplorerState(private val prefs: Prefs) {
         ratingView = null
         recentView = false
         playedView = false
+        dupView = false
     }
 
     fun toggleGrid() {
@@ -508,6 +530,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var excludedOpen by remember { mutableStateOf(false) }
     var homeOrderOpen by remember { mutableStateOf(false) }
     var trashOpen by remember { mutableStateOf(false) }
+    var unifyReport by remember { mutableStateOf<Unify.Result?>(null) }
     val snack = remember { androidx.compose.material3.SnackbarHostState() }
     val pickSetlist = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -692,6 +715,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             state.ratingView != null -> state.goHome()
             state.recentView -> state.goHome()
             state.playedView -> state.goHome()
+            state.dupView -> state.goHome()
             state.browse != null && state.browseGroup != null -> state.browseGroup = null
             state.browse != null -> state.goHome()
             state.isPinned(state.dir.absolutePath) || atVolumeRoot -> state.goHome()
@@ -797,6 +821,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                             state.atHome -> Text("Início")
                             state.recentView -> Text("Recentes")
                             state.playedView -> Text("Tocadas por período")
+                            state.dupView -> Text("Unificar cópias")
                             state.ratingView != null -> Text("★".repeat(state.ratingView!!) + "  ${state.ratingView} estrela(s)")
                             state.browse != null -> Text(
                                 state.browseGroup ?: "Por ${state.browse!!.label.lowercase()}",
@@ -947,6 +972,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         },
                                     )
                                     DropdownMenuItem(
+                                        text = { Text("Unificar cópias…") },
+                                        onClick = { menuOpen = false; state.openDup() },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Fora do app (${Excluded.set.size})…") },
                                         onClick = { menuOpen = false; excludedOpen = true },
                                     )
@@ -1076,6 +1105,15 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         state.navigate(volumes.first().dir)
                                     },
                                     onOrganize = { homeOrderOpen = true },
+                                )
+                                state.dupView -> UnifyContent(
+                                    state, lib, volumes,
+                                    onOpen = { f -> onOpen(listOf(f), 0, null) },
+                                    onDone = { r ->
+                                        unifyReport = r
+                                        state.reloadTick++
+                                        reindex()
+                                    },
                                 )
                                 state.playedView -> PlayedContent(
                                     state, lib, ctx, ::click, ::longClick,
@@ -1449,6 +1487,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             )
         }
         if (homeOrderOpen) HomeOrderDialog(state) { homeOrderOpen = false }
+        unifyReport?.let { UnifyReport(it) { unifyReport = null } }
         if (trashOpen) {
             TrashDialog(
                 volumes = volumes,

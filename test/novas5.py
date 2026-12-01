@@ -1,0 +1,164 @@
+"""Desfazer (apagar, copiar) e Lixeira (restaurar, apagar de vez)."""
+import re, subprocess, time
+import xml.etree.ElementTree as ET
+
+PKG = "com.eduberigo.estante"
+A = "/sdcard/Partituras"
+C = f"{A}/Casamentos"
+G = "Garota de Ipanema - Tom Jobim - X - brasil bossa - F - 130.pdf"
+
+
+def adb(*a, timeout=60):
+    try:
+        return subprocess.run(["adb", *a], capture_output=True, text=True, timeout=timeout).stdout
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def sh(c):
+    return adb("shell", c)
+
+
+def dump():
+    for _ in range(3):
+        x = adb("exec-out", "uiautomator", "dump", "/dev/tty", timeout=30)
+        i, j = x.find("<?xml"), x.rfind("</hierarchy>")
+        if i >= 0 and j > i:
+            try:
+                return ET.fromstring(x[i:j + len("</hierarchy>")])
+            except ET.ParseError:
+                pass
+        time.sleep(1)
+    return None
+
+
+def texts():
+    r = dump()
+    out = []
+    if r is None:
+        return out
+    for n in r.iter("node"):
+        for k in ("text", "content-desc"):
+            v = (n.get(k) or "").strip()
+            if v:
+                out.append(v)
+    return out
+
+
+def tap(want, exact=False, long=False, wait=2.0):
+    r = dump()
+    n = None
+    if r is not None:
+        for x in r.iter("node"):
+            for k in ("text", "content-desc"):
+                v = (x.get(k) or "").strip()
+                if (v == want) if exact else (want in v):
+                    n = x
+                    break
+            if n is not None:
+                break
+    if n is None:
+        print(f"   (não achei '{want}')", flush=True)
+        return False
+    b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+    x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    sh(f"input swipe {x} {y} {x} {y} 900" if long else f"input swipe {x} {y} {x + 3} {y + 2} 110")
+    time.sleep(wait)
+    return True
+
+
+def scroll_to(text, tries=8):
+    """Rola o Início até o texto aparecer."""
+    m = re.search(r"(\d+)x(\d+)", sh("wm size").strip().splitlines()[-1])
+    W, H = int(m.group(1)), int(m.group(2))
+    for _ in range(tries):
+        if any(v.startswith(text) for v in texts()):
+            return True
+        sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 400"); time.sleep(1.2)
+    return False
+
+
+def check(name, ok, extra=""):
+    print(f"{'OK   ' if ok else 'FALHA'} {name}{(' — ' + extra) if extra else ''}", flush=True)
+
+
+def ls():
+    return sh(f'ls "{C}"')
+
+
+def node_find(r, pred):
+    if r is None:
+        return None
+    for n in r.iter("node"):
+        if pred(n):
+            return n
+    return None
+
+
+def menu(item):
+    tap("Mais")
+    for _ in range(5):
+        r = dump()
+        n = node_find(r, lambda x: (x.get("text") or "").strip() == item)
+        if n is not None:
+            b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+            if b[3] - b[1] > 10:
+                return tap(item, exact=True)
+        a = node_find(r, lambda x: (x.get("text") or "").strip() in ("Lixeira…", "Backup…", "Atualizar"))
+        if a is None:
+            break
+        b = [int(v) for v in re.findall(r"\d+", a.get("bounds"))]
+        x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+        sh(f"input swipe {x} {y} {x} {max(5, y - 300)} 300"); time.sleep(1)
+    print(f"   (menu: não achei '{item}')")
+    return False
+
+
+print("==== UNIFICAR COPIAS")
+B = f"{A}/Boas"
+PN = "Perfect - Ed Sheeran - X - pop - G - 95.pdf"
+GN = "Garota de Ipanema - Tom Jobim - X - brasil bossa - F - 130.pdf"
+sh(f'mkdir -p "{B}"; cp "{C}/{PN}" "{B}/"; cp "{C}/{GN}" "{B}/"; echo "% versao diferente" >> "{B}/{GN}"')
+sh(f"am force-stop {PKG}")
+sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{A}" --es pasta "{B}"')
+time.sleep(8)
+tap("Ver em lista")
+# 4 estrelas na cópia de Boas
+r = dump()
+row = node_find(r, lambda x: x.get("clickable") == "true" and any((c.get("text") or "").startswith("Perfect") for c in x.iter("node")))
+star = node_find(row, lambda x: x.get("content-desc") == "4 estrelas") if row is not None else None
+if star is not None:
+    b = [int(v) for v in re.findall(r"\d+", star.get("bounds"))]
+    sh(f"input swipe {(b[0]+b[2])//2} {(b[1]+b[3])//2} {(b[0]+b[2])//2+3} {(b[1]+b[3])//2+2} 110"); time.sleep(1.5)
+else:
+    print("   (não achei a estrela da Perfect)")
+menu("Unificar cópias…")
+time.sleep(8)
+t = texts()
+check("acha as cópias e separa as diferentes", any(v.startswith("A decidir (1)") for v in t) and any(v.startswith("Versões diferentes (1)") for v in t), str([v for v in t if "(" in v and ")" in v][:6]))
+tap("Escolher pela pasta principal")
+tap("Casamentos", wait=2)
+t = texts()
+check("escolher pela pasta principal decide", any(v.startswith("Decididas (1)") for v in t))
+tap("Unificar as decididas", wait=2)
+tap("Unificar", exact=True, wait=5)
+t = texts()
+check("relatório: unificada e pasta virou setlist", any("Unificadas: 1" in v for v in t) and any("Boas" in v for v in t), str([v for v in t if "Unificadas" in v or "Setlists" in v][:3]))
+tap("OK", exact=True)
+sh(f"am force-stop {PKG}")
+sh(f'am start -n {PKG}/.MainActivity --es pasta "{C}"')
+time.sleep(5)
+t = texts()
+check("estrelas foram para a principal", sum(1 for v in t if v == "★") == 4, f"{sum(1 for v in t if v == '★')} estrelas cheias")
+sh(f"am force-stop {PKG}")
+sh(f'am start -n {PKG}/.MainActivity --es pasta "{B}"')
+time.sleep(5)
+t = texts()
+check("cópia saiu do app (versão diferente fica)", not any(v.startswith("Perfect") for v in t) and any(v.startswith("Garota") for v in t) and any("fora do app" in v for v in t))
+sh(f"am force-stop {PKG}")
+sh(f'am start -n {PKG}/.MainActivity')
+time.sleep(5)
+tap("Boas", exact=True, wait=3)
+t = texts()
+check("setlist Boas aponta a principal (Casamentos) e mantém a versão diferente", any(v.startswith("Perfect") for v in t) and any(v.startswith("Garota") for v in t) and any("Casamentos" in v for v in t), str([v for v in t if v[:2] in ("1.", "2.")][:3]))
+print("==== FIM UNIFICAR")

@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
         SetlistRepair.init(applicationContext)
         PdfMarks.init(applicationContext)
         Played.init(applicationContext)
+        Unify.init(applicationContext)
         hasPermission.value = Environment.isExternalStorageManager()
         intent?.getStringExtra("selftest")?.let { SelfTest.run(this, it) }
         if (intent?.getBooleanExtra("semperda", false) == true) SelfTest.lossless(this)
