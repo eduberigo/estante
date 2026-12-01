@@ -4,6 +4,7 @@ PKG=com.eduberigo.estante
 mkdir -p out
 adb install -r app/build/outputs/apk/release/app-release.apk >/dev/null 2>&1
 adb shell settings put secure immersive_mode_confirmations confirmed
+adb shell settings put global hide_error_dialogs 1
 adb shell appops set --uid $PKG MANAGE_EXTERNAL_STORAGE allow
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS 2>/dev/null
 adb shell mkdir -p "/sdcard/Partituras/Casamentos" "/sdcard/Partituras/Pop Rock"
