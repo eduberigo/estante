@@ -62,12 +62,22 @@ object Unify {
     private var file: File? = null
     val decisions = mutableStateMapOf<String, String>()
 
+    /** Pasta → setlist criado dela (para, nas próximas rodadas, atualizar o mesmo setlist em vez de criar outro). */
+    private val folderSets = HashMap<String, String>()
+    private var setsFile: File? = null
+
     fun init(ctx: Context) {
         if (file != null) return
         val f = File(ctx.filesDir, "unificar.json")
         file = f
         try {
             if (f.exists()) JSONObject(f.readText()).let { o -> o.keys().forEach { k -> decisions[k] = o.getString(k) } }
+        } catch (_: Exception) {
+        }
+        val sf = File(ctx.filesDir, "unificar-setlists.json")
+        setsFile = sf
+        try {
+            if (sf.exists()) JSONObject(sf.readText()).let { o -> o.keys().forEach { k -> folderSets[k] = o.getString(k) } }
         } catch (_: Exception) {
         }
     }
@@ -169,14 +179,29 @@ object Unify {
         if (makeSetlists) {
             val folders = map.keys.mapNotNull { File(it).parentFile }.distinctBy { it.absolutePath }
             for (d in folders) {
+                // Na ordem da pasta; as músicas unificadas já entram apontando para a principal.
                 val items = withContext(Dispatchers.IO) { Fs.list(d) }.filter { it.kind != Kind.DIR }.map { map[it.path] ?: it.path }.distinct()
                 if (items.isEmpty()) continue
+                val existing = folderSets[d.absolutePath]?.let { lib.get(it) }
+                if (existing != null) {
+                    // Já foi criado numa rodada anterior: o mesmo setlist é atualizado (as cópias trocadas logo abaixo;
+                    // arquivos novos da pasta entram no fim).
+                    val have = existing.items.map { map[it.path] ?: it.path }.toSet()
+                    items.filter { it !in have }.forEach { lib.add(existing.id, it) }
+                    made.add("${existing.name} (atualizado)")
+                    continue
+                }
                 var name = d.name
                 if (lib.setlists.any { it.name == name }) name = "${d.name} (pasta)"
                 var n = 2
                 while (lib.setlists.any { it.name == name }) name = "${d.name} (pasta $n)".also { n++ }
-                lib.create(name, items)
+                val sl = lib.create(name, items)
+                folderSets[d.absolutePath] = sl.id
                 made.add(name)
+            }
+            try {
+                setsFile?.writeText(JSONObject(folderSets as Map<*, *>).toString())
+            } catch (_: Exception) {
             }
         }
         lib.replaceMissing(map)
@@ -442,7 +467,7 @@ fun UnifyReport(r: Unify.Result, onDismiss: () -> Unit) {
             val sc = rememberScrollState()
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(sc)) {
                 Text("${r.removed} cópia(s) a menos no app. Anotações levadas para a principal: ${r.notesMoved}.")
-                if (r.setlists.isNotEmpty()) Text("\nSetlists criados das pastas: ${r.setlists.joinToString()}")
+                if (r.setlists.isNotEmpty()) Text("\nSetlists das pastas: ${r.setlists.joinToString()}")
                 if (r.conflicts.isNotEmpty()) {
                     Text(
                         "\nEstas cópias também tinham anotações e não foram misturadas (continuam nelas; veja em ⋮ → Fora do app ou na Lixeira):",
