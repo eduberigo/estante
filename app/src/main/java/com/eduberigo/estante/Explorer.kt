@@ -537,6 +537,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     ) { uri -> if (uri != null) Incoming.receive(ctx, uri) }
     var merging by remember { mutableStateOf<List<String>?>(null) }
     var fullscreenPref by remember { mutableStateOf(Prefs(ctx).readerFullscreen) }
+    var backBtnPref by remember { mutableStateOf(Prefs(ctx).readerBackButton) }
 
     /** Depois de apagar/mover/renomear/criar: índice da busca atualizado. */
     fun reindex(removed: Collection<String> = emptyList()) {
@@ -1031,7 +1032,14 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         ) { Text("+") }
                                     }
                                     DropdownMenuItem(
-                                        text = { Text("Testar pedal…") },
+                                        text = { Text(if (backBtnPref) "Botão Voltar no leitor: ligado" else "Botão Voltar no leitor: desligado") },
+                                        onClick = {
+                                            backBtnPref = !backBtnPref
+                                            Prefs(ctx).readerBackButton = backBtnPref
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Testar pedal e gestos…") },
                                         onClick = { menuOpen = false; pedalTest = true },
                                     )
                                     HorizontalDivider()
@@ -1382,13 +1390,13 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         if (pedalTest) {
             androidx.compose.material3.AlertDialog(
                 onDismissRequest = { pedalTest = false },
-                title = { Text("Testar pedal") },
+                title = { Text("Testar pedal e gestos") },
                 text = {
                     Column {
                         Text(
-                            "Aperte o pedal. Cada toque que chega ao app aparece aqui, com o horário. " +
-                                "Se você apertar e nada aparecer, o comando não chegou ao tablet (o pedal pode estar " +
-                                "em economia de energia ou reconectando o Bluetooth).",
+                            "Cada comando que chega ao app aparece aqui, com o horário: pedal, e também o gesto de " +
+                                "voltar (aparece \"VOLTAR\"). Se um gesto ou pedal não funcionar e nada aparecer aqui, o " +
+                                "comando não chegou ao app. A lista guarda os últimos 60, mesmo com esta janela fechada.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                         Column(Modifier.padding(top = 8.dp).heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {

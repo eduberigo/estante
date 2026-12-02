@@ -71,6 +71,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Se outra janela (painel, aviso, sobreposição de outro app) pega o foco, os comandos vão para ela.
+        KeyLog.note(if (hasFocus) "o app voltou a ter o foco" else "o app perdeu o foco (outra janela por cima)")
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncoming(intent)
@@ -210,6 +216,11 @@ class Prefs(ctx: Context) {
     var readerFullscreen: Boolean
         get() = sp.getBoolean("readerFullscreen", true)
         set(v) { sp.edit().putBoolean("readerFullscreen", v).apply() }
+
+    /** Botão "voltar" discreto sempre visível no leitor (para quando o gesto da borda não responde). */
+    var readerBackButton: Boolean
+        get() = sp.getBoolean("readerBackButton", true)
+        set(v) { sp.edit().putBoolean("readerBackButton", v).apply() }
 
     var autoCrop: Boolean
         get() = sp.getBoolean("autoCrop", true)
@@ -354,7 +365,10 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
             }
         }
         if (r != null) {
-            BackHandler { reading = null }
+            BackHandler {
+                KeyLog.note("voltar → fecha o leitor")
+                reading = null
+            }
             androidx.compose.foundation.layout.Box(
                 Modifier
                     .fillMaxSize()
@@ -428,8 +442,15 @@ object KeyLog {
     fun add(e: KeyEvent) {
         if (e.action != KeyEvent.ACTION_DOWN) return
         val dev = e.device?.name ?: "?"
-        events.add(0, "${fmt.format(java.util.Date())}  ${KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_")}" +
+        val name = KeyEvent.keyCodeToString(e.keyCode).removePrefix("KEYCODE_")
+        events.add(0, "${fmt.format(java.util.Date())}  ${if (name == "BACK") "VOLTAR (gesto ou botão)" else name}" +
             (if (e.repeatCount > 0) " (repetição)" else "") + "  • $dev")
-        while (events.size > 40) events.removeAt(events.lastIndex)
+        while (events.size > 60) events.removeAt(events.lastIndex)
+    }
+
+    /** Outros acontecimentos úteis para entender um "não respondeu" (foco da janela, barras do sistema…). */
+    fun note(text: String) {
+        events.add(0, "${fmt.format(java.util.Date())}  · $text")
+        while (events.size > 60) events.removeAt(events.lastIndex)
     }
 }

@@ -73,6 +73,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -132,6 +134,7 @@ fun ReaderScreen(
 ) {
     val ctx = LocalContext.current
     val activity = ctx as MainActivity
+    val backButton = remember { Prefs(ctx).readerBackButton }
     val nextSong by rememberUpdatedState(onNextSong)
     val prevSong by rememberUpdatedState(onPrevSong)
     val played by rememberUpdatedState(onPlayed)
@@ -670,6 +673,29 @@ fun ReaderScreen(
                 },
                 confirmButton = { TextButton(onClick = { anchorList = false }) { Text("Fechar") } },
             )
+        }
+
+        // Botão Voltar discreto, sempre à mão (o gesto da borda às vezes não chega ao app).
+        if (backButton && !showBars && tool == null && !cropEdit) {
+            Box(
+                Modifier
+                    .align(Alignment.TopStart)
+                    .statusBarsPadding()
+                    .displayCutoutPadding()
+                    .padding(6.dp)
+                    .size(48.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.Black.copy(alpha = 0.45f))
+                    .clickable { KeyLog.note("botão voltar do leitor"); onClose() }
+                    .semantics { contentDescription = "Voltar (leitor)" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack, null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(26.dp),
+                )
+            }
         }
 
         // Relógio sempre visível, por cima de tudo (anotação, painéis, recorte).

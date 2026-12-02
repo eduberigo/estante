@@ -17,3 +17,4 @@ python3 -u test/novas.py 2>&1 | tee out/novas.txt
 python3 -u test/novas4.py 2>&1 | tee out/novas4.txt
 python3 -u test/novas5.py 2>&1 | tee out/novas5.txt
 python3 -u test/novas3.py 2>&1 | tee out/novas3.txt
+python3 -u test/voltar.py 2>&1 | tee out/voltar.txt
