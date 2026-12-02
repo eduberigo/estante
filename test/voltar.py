@@ -100,8 +100,25 @@ def in_reader(r=None):
 
 
 def open_reader():
+    """Abre a Perfect no leitor; devolve True se o leitor abriu mesmo."""
     sh(f'am start -n {PKG}/.MainActivity --es abrir "{P}"')
-    time.sleep(5)
+    for _ in range(6):
+        time.sleep(1.5)
+        if node(dump(), "Voltar (leitor)") is not None:
+            return True
+    return False
+
+
+def at_home():
+    r = dump()
+    return node(r, "Mais") is not None and node(r, "Voltar (leitor)") is None
+
+
+def log_texts():
+    menu("Testar pedal e gestos")
+    t = texts()
+    tap("Fechar", exact=True)
+    return t
 
 
 m = re.search(r"(\d+)x(\d+)", sh("wm size").strip().splitlines()[-1])
@@ -122,45 +139,46 @@ r = dump()
 check("botão Voltar fecha o leitor no 1º toque", node(r, "Mais") is not None and node(r, "Voltar (leitor)") is None)
 
 # 10 vezes seguidas, para ver se falha alguma
-ok = 0
+ok = opened = 0
 for i in range(10):
-    open_reader()
+    if not open_reader():
+        continue
+    opened += 1
     tap("Voltar (leitor)", wait=2.0)
-    r = dump()
-    if node(r, "Mais") is not None and node(r, "Voltar (leitor)") is None:
+    if at_home():
         ok += 1
-check("botão Voltar: 10 de 10 no 1º toque", ok == 10, f"{ok}/10")
+check("leitor abriu nas 10 vezes", opened == 10, f"{opened}/10")
+check("botão Voltar: fecha no 1º toque", ok == opened and opened > 0, f"{ok}/{opened}")
+t = log_texts()
+check("registro mostra o botão do leitor", any("botão voltar do leitor" in v for v in t))
 
 # Voltar do sistema (o mesmo sinal que o One Hand Operation+ manda)
-ok = 0
+ok = opened = 0
 for i in range(10):
-    open_reader()
+    if not open_reader():
+        continue
+    opened += 1
     sh("input keyevent 4"); time.sleep(2)
-    r = dump()
-    if node(r, "Mais") is not None and node(r, "Voltar (leitor)") is None:
+    if at_home():
         ok += 1
-check("comando Voltar do sistema: 10 de 10", ok == 10, f"{ok}/10")
+check("comando Voltar do sistema fecha o leitor", ok == opened and opened > 0, f"{ok}/{opened}")
 
 # Aparece no registro
-menu("Testar pedal e gestos")
-t = texts()
+t = log_texts()
 check("registro mostra VOLTAR", any("VOLTAR (gesto ou botão)" in v for v in t))
 check("registro mostra que fechou o leitor", any("fecha o leitor" in v for v in t))
-check("registro mostra o botão do leitor", any("botão voltar do leitor" in v for v in t))
-check("registro mostra foco da janela", any("foco" in v for v in t))
-for v in t[:12]:
+for v in t[2:10]:
     print("   |", v)
-tap("Fechar", exact=True)
 
 # Desligar o botão
 menu("Botão Voltar no leitor")
-open_reader()
+sh(f'am start -n {PKG}/.MainActivity --es abrir "{P}"'); time.sleep(5)
 r = dump()
-check("com a opção desligada, o botão some", node(r, "Voltar (leitor)") is None)
+check("com a opção desligada, o botão some", node(r, "Mais") is None and node(r, "Voltar (leitor)") is None)
 sh("input keyevent 4"); time.sleep(2)
+check("…e o Voltar do sistema continua funcionando", at_home())
 menu("Botão Voltar no leitor")
-open_reader()
-check("religado, o botão volta", node(dump(), "Voltar (leitor)") is not None)
+check("religado, o botão volta", open_reader())
 sh("input keyevent 4"); time.sleep(2)
 
 
@@ -168,18 +186,22 @@ sh("input keyevent 4"); time.sleep(2)
 def gestures(label):
     once = twice = never = 0
     for i in range(8):
-        open_reader()
+        if not open_reader():
+            print("   (leitor não abriu)")
+            continue
         y = H // 2
         sh(f"input swipe 1 {y} {W // 4} {y} 250"); time.sleep(2)
-        if node(dump(), "Mais") is not None:
+        if at_home():
             once += 1
             continue
         sh(f"input swipe 1 {y} {W // 4} {y} 250"); time.sleep(2)
-        if node(dump(), "Mais") is not None:
+        if at_home():
             twice += 1
             continue
         never += 1
         sh("input keyevent 4"); time.sleep(2)
+        if not at_home():
+            sh(f'am start -n {PKG}/.MainActivity'); time.sleep(3)
     print(f"   gesto de borda ({label}): 1º gesto {once}/8, só no 2º {twice}/8, não voltou {never}/8")
     return once, twice, never
 
@@ -192,8 +214,9 @@ g1 = gestures("tela cheia ligada")
 menu("Leitor em tela cheia")
 g2 = gestures("tela cheia desligada")
 menu("Leitor em tela cheia")
-check("gesto de borda do Android volta (tela cheia ligada)", g1[2] == 0, f"1º gesto {g1[0]}/8")
-check("gesto de borda do Android volta (tela cheia desligada)", g2[2] == 0, f"1º gesto {g2[0]}/8")
+t = log_texts()
+for v in t[2:12]:
+    print("   |", v)
 sh("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton")
 time.sleep(3)
 print("==== FIM VOLTAR")

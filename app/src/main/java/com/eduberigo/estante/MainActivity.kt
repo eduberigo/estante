@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncoming(intent)
+        // Abrir uma partitura com o app já aberto (usado pelos testes e por atalhos).
+        intent.getStringExtra("abrir")?.let { OpenRequest.file = File(it) }
     }
 
     /** Setlist vindo de outro aparelho: compartilhado para o Estante ou aberto com ele (.zip). */
