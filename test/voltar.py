@@ -90,6 +90,16 @@ def menu(item):
     return False
 
 
+def toggle(item):
+    """Liga/desliga uma opção do ⋮ e fecha o menu (ele fica aberto depois de um liga/desliga)."""
+    menu(item)
+    for _ in range(2):
+        r = dump()
+        if node(r, "Atualizar", exact=True) is None and node(r, "Lixeira…", exact=True) is None:
+            return
+        sh("input keyevent 4"); time.sleep(1.2)
+
+
 def check(name, ok, extra=""):
     print(f"{'OK   ' if ok else 'FALHA'} {name}{(' — ' + extra) if extra else ''}", flush=True)
 
@@ -171,13 +181,13 @@ for v in t[2:10]:
     print("   |", v)
 
 # Desligar o botão
-menu("Botão Voltar no leitor")
+toggle("Botão Voltar no leitor")
 sh(f'am start -n {PKG}/.MainActivity --es abrir "{P}"'); time.sleep(5)
 r = dump()
 check("com a opção desligada, o botão some", node(r, "Mais") is None and node(r, "Voltar (leitor)") is None)
 sh("input keyevent 4"); time.sleep(2)
 check("…e o Voltar do sistema continua funcionando", at_home())
-menu("Botão Voltar no leitor")
+toggle("Botão Voltar no leitor")
 check("religado, o botão volta", open_reader())
 sh("input keyevent 4"); time.sleep(2)
 
@@ -211,9 +221,9 @@ sh("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar
 time.sleep(4)
 print("   navegação:", sh("settings get secure navigation_mode").strip(), "(2 = gestos)")
 g1 = gestures("tela cheia ligada")
-menu("Leitor em tela cheia")
+toggle("Leitor em tela cheia")
 g2 = gestures("tela cheia desligada")
-menu("Leitor em tela cheia")
+toggle("Leitor em tela cheia")
 t = log_texts()
 for v in t[2:12]:
     print("   |", v)
