@@ -219,6 +219,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("readerFullscreen", true)
         set(v) { sp.edit().putBoolean("readerFullscreen", v).apply() }
 
+    /** Animação da virada de página no leitor: 0 sem, 1 deslizar, 2 piscar. */
+    var pageAnim: Int
+        get() = sp.getInt("pageAnim", 1)
+        set(v) { sp.edit().putInt("pageAnim", v).apply() }
+
     /** Botão "voltar" discreto sempre visível no leitor (para quando o gesto da borda não responde). */
     var readerBackButton: Boolean
         get() = sp.getBoolean("readerBackButton", true)

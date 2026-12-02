@@ -93,11 +93,22 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+/** Animações da virada com duração normal, ignorando a escala de animação do sistema. */
+private object FullMotion : androidx.compose.ui.MotionDurationScale {
+    override val scaleFactor: Float get() = 1f
+}
+
+private const val FlashAlpha = 0.38f
 
 private val nextKeys = setOf(
     KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -267,9 +278,52 @@ fun ReaderScreen(
     var imagePanel by remember { mutableStateOf(false) }
     var applyFile by remember { mutableStateOf<String?>(null) }
 
+    // Animação da virada (0 sem, 1 deslizar, 2 piscar). Roda mesmo com as animações do sistema
+    // desligadas ("Remover animações" da Samsung), porque foi pedida para este app.
+    val pageAnim = remember { Prefs(ctx).pageAnim }
+    // Escurecimento rápido por cima da página: "piscada" da virada e de quando a partitura abre.
+    val flash = remember { Animatable(if (pageAnim != 0) FlashAlpha else 0f) }
+    LaunchedEffect(Unit) {
+        if (flash.value > 0f) withContext(FullMotion) { flash.animateTo(0f, tween(220)) }
+    }
+    // Destino da virada em andamento (para toques/pedal rápidos em sequência não se perderem).
+    var aim by remember { mutableIntStateOf(-1) }
+    var animJob by remember { mutableStateOf<Job?>(null) }
+
+    fun animateTo(target: Int, jump: Boolean) {
+        aim = target
+        animJob?.cancel()
+        animJob = scope.launch(FullMotion) {
+            val t0 = System.nanoTime()
+            val how = when {
+                pageAnim == 0 -> "sem animação"
+                pageAnim == 1 && !jump -> "deslizar"
+                else -> "piscar"
+            }
+            try {
+                when (how) {
+                    "sem animação" -> pager.scrollToPage(target)
+                    // Deslize curto e discreto, para perceber que a página trocou.
+                    "deslizar" -> {
+                        if (flash.value != 0f) flash.snapTo(0f)
+                        pager.animateScrollToPage(target, animationSpec = tween(200))
+                    }
+                    else -> {
+                        flash.animateTo(FlashAlpha, tween(60))
+                        pager.scrollToPage(target)
+                        flash.animateTo(0f, tween(170))
+                    }
+                }
+                android.util.Log.i("Estante", "virada → página ${target + 1} ($how) em ${(System.nanoTime() - t0) / 1_000_000} ms")
+            } finally {
+                if (aim == target) aim = -1
+            }
+        }
+    }
+
     fun goTo(page: Int) {
         val t = page.coerceIn(0, count - 1)
-        scope.launch { pager.scrollToPage(t) }
+        if (t != pager.currentPage) animateTo(t, jump = true)
     }
 
     fun jumpTo(label: String) {
@@ -277,25 +331,16 @@ fun ReaderScreen(
         if (a != null) goTo(a.first)
     }
 
-    // Destino da virada em andamento (para toques/pedal rápidos em sequência não se perderem).
-    var aim by remember { mutableIntStateOf(-1) }
     val turn: (Int) -> Unit = remember(pager, count) {
         { delta ->
-            val base = if (aim >= 0 && pager.isScrollInProgress) aim else pager.currentPage
+            val base = if (aim >= 0 && animJob?.isActive == true) aim else pager.currentPage
             val raw = base + delta
             when {
                 raw > count - 1 && nextSong != null -> nextSong?.invoke()
                 raw < 0 && prevSong != null -> prevSong?.invoke(true)
                 else -> {
                     val target = raw.coerceIn(0, count - 1)
-                    if (target != base) {
-                        aim = target
-                        // Deslize curto e discreto (~0,18 s), para perceber que a página trocou.
-                        scope.launch {
-                            pager.animateScrollToPage(target, animationSpec = androidx.compose.animation.core.tween(180))
-                            if (aim == target) aim = -1
-                        }
-                    }
+                    if (target != base) animateTo(target, jump = false)
                 }
             }
         }
@@ -385,6 +430,9 @@ fun ReaderScreen(
                 kotlinx.coroutines.delay(1000L * (60 - java.util.Calendar.getInstance().get(java.util.Calendar.SECOND)).coerceAtLeast(1))
             }
         }
+
+        // Piscada da virada (desenhada por cima da página; não pega toques).
+        Box(Modifier.fillMaxSize().drawBehind { if (flash.value > 0f) drawRect(Color.Black, alpha = flash.value) })
 
         // Atalhos para as âncoras (Intro, S, Coda…), discretos no canto de baixo.
         if (!showBars && tool == null && anchors.isNotEmpty()) {

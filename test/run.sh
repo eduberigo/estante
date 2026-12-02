@@ -6,5 +6,6 @@ case "$1" in
   tocadas) SO=novas4 bash test/novas.sh ;;
   unificar) SO=novas5 bash test/novas.sh ;;
   voltar) SO=voltar bash test/novas.sh ;;
+  virada) SO=virada bash test/novas.sh ;;
   *) bash test/smoke.sh; bash test/novas.sh; bash test/botoes.sh "${2:-2400}" ;;
 esac

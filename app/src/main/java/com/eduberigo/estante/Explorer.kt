@@ -538,6 +538,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var merging by remember { mutableStateOf<List<String>?>(null) }
     var fullscreenPref by remember { mutableStateOf(Prefs(ctx).readerFullscreen) }
     var backBtnPref by remember { mutableStateOf(Prefs(ctx).readerBackButton) }
+    var pageAnimPref by remember { mutableIntStateOf(Prefs(ctx).pageAnim) }
 
     /** Depois de apagar/mover/renomear/criar: índice da busca atualizado. */
     fun reindex(removed: Collection<String> = emptyList()) {
@@ -1031,6 +1032,13 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                             onClick = { state.updateThumbSize(state.thumbSize + 1) },
                                         ) { Text("+") }
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Virada de página: " + listOf("sem animação", "deslizar", "piscar")[pageAnimPref.coerceIn(0, 2)]) },
+                                        onClick = {
+                                            pageAnimPref = when (pageAnimPref) { 1 -> 2; 2 -> 0; else -> 1 }
+                                            Prefs(ctx).pageAnim = pageAnimPref
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text(if (backBtnPref) "Botão Voltar no leitor: ligado" else "Botão Voltar no leitor: desligado") },
                                         onClick = {
