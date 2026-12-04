@@ -1,5 +1,5 @@
 """Voltar no leitor: botão discreto, registro no "Testar pedal e gestos" e o gesto de borda do Android
-(com a tela cheia ligada e desligada)."""
+(nos três modos de tela cheia)."""
 import re, subprocess, time
 import xml.etree.ElementTree as ET
 
@@ -192,13 +192,46 @@ check("religado, o botão volta", open_reader())
 sh("input keyevent 4"); time.sleep(2)
 
 
-# Gesto de borda do Android (navegação por gestos), com e sem tela cheia
+# Gesto de borda do Android (navegação por gestos), nos três modos de tela cheia
+def read_option(prefix):
+    """Lê o texto de uma opção do ⋮ que começa com `prefix` (sem tocar nela) e fecha o menu."""
+    tap("Mais")
+    txt = ""
+    for _ in range(5):
+        r = dump()
+        n = node(r, prefix)
+        if n is not None:
+            txt = (n.get("text") or n.get("content-desc") or "").strip()
+            break
+        a = node(r, "Atualizar", exact=True) or node(r, "Lixeira…", exact=True)
+        if a is None:
+            break
+        x, y = center(a)
+        sh(f"input swipe {x} {y} {x} {max(5, y - 300)} 300"); time.sleep(1)
+    sh("input keyevent 4"); time.sleep(1)
+    return txt
+
+
+def set_option(prefix, value):
+    cur = read_option(prefix)
+    for _ in range(3):
+        if value in cur:
+            break
+        toggle(prefix)
+        cur = read_option(prefix)
+    return cur
+
+
 def gestures(label):
     once = twice = never = 0
     for i in range(8):
         if not open_reader():
             print("   (leitor não abriu)")
             continue
+        # como no palco: pedal até o fim do arquivo (e além), depois o gesto de voltar
+        for _ in range(3):
+            sh("input keyevent 22"); time.sleep(0.6)
+        time.sleep(1)
         y = H // 2
         sh(f"input swipe 1 {y} {W // 4} {y} 250"); time.sleep(2)
         if at_home():
@@ -216,14 +249,19 @@ def gestures(label):
     return once, twice, never
 
 
-nav_before = sh("cmd overlay list | grep navbar")
+print("   padrão:", read_option("Tela cheia do leitor"))
 sh("cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
 time.sleep(4)
 print("   navegação:", sh("settings get secure navigation_mode").strip(), "(2 = gestos)")
-g1 = gestures("tela cheia ligada")
-toggle("Leitor em tela cheia")
-g2 = gestures("tela cheia desligada")
-toggle("Leitor em tela cheia")
+res = {}
+for mode in ("sem a barra de cima", "total", "desligada"):
+    cur = set_option("Tela cheia do leitor", mode)
+    check(f"opção no ⋮: {mode}", mode in cur, cur)
+    res[mode] = gestures(mode)
+check("padrão novo (sem a barra de cima): gesto volta no 1º", res["sem a barra de cima"][0] == 8, f"{res['sem a barra de cima'][0]}/8")
+check("desligada: gesto volta no 1º", res["desligada"][0] == 8, f"{res['desligada'][0]}/8")
+print(f"   (total, só para comparar: 1º gesto {res['total'][0]}/8)")
+check("volta ao padrão", "sem a barra de cima" in set_option("Tela cheia do leitor", "sem a barra de cima"))
 t = log_texts()
 for v in t[2:12]:
     print("   |", v)

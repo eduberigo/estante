@@ -215,9 +215,15 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putFloat("textScale", v).apply() }
 
     /** Leitor em tela cheia (esconde as barras do sistema). */
-    var readerFullscreen: Boolean
-        get() = sp.getBoolean("readerFullscreen", true)
-        set(v) { sp.edit().putBoolean("readerFullscreen", v).apply() }
+    /**
+     * Tela cheia do leitor: 0 desligada, 1 só some a barra de cima (padrão), 2 total.
+     * Na total a barra de navegação também some, e aí os gestos de borda (voltar, One Hand Operation+)
+     * podem não responder até as barras reaparecerem.
+     */
+    var readerFullscreenMode: Int
+        get() = if (sp.contains("readerFullscreenMode")) sp.getInt("readerFullscreenMode", 1)
+            else if (sp.getBoolean("readerFullscreen", true)) 1 else 0
+        set(v) { sp.edit().putInt("readerFullscreenMode", v).apply() }
 
     /** Animação da virada de página no leitor: 0 sem, 1 deslizar, 2 piscar. */
     var pageAnim: Int

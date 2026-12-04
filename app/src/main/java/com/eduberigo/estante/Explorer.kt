@@ -536,7 +536,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) Incoming.receive(ctx, uri) }
     var merging by remember { mutableStateOf<List<String>?>(null) }
-    var fullscreenPref by remember { mutableStateOf(Prefs(ctx).readerFullscreen) }
+    var fullscreenPref by remember { mutableIntStateOf(Prefs(ctx).readerFullscreenMode) }
     var backBtnPref by remember { mutableStateOf(Prefs(ctx).readerBackButton) }
     var pageAnimPref by remember { mutableIntStateOf(Prefs(ctx).pageAnim) }
 
@@ -993,10 +993,18 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         onClick = { menuOpen = false; state.updateAutoCrop(!state.autoCrop) },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text(if (fullscreenPref) "Leitor em tela cheia: ligado" else "Leitor em tela cheia: desligado") },
+                                        text = {
+                                            Text(
+                                                "Tela cheia do leitor: " + listOf(
+                                                    "desligada",
+                                                    "sem a barra de cima",
+                                                    "total (gestos de borda podem falhar)",
+                                                )[fullscreenPref.coerceIn(0, 2)]
+                                            )
+                                        },
                                         onClick = {
-                                            fullscreenPref = !fullscreenPref
-                                            Prefs(ctx).readerFullscreen = fullscreenPref
+                                            fullscreenPref = when (fullscreenPref) { 1 -> 2; 2 -> 0; else -> 1 }
+                                            Prefs(ctx).readerFullscreenMode = fullscreenPref
                                         },
                                     )
                                     Row(

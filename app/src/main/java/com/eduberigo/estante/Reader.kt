@@ -185,16 +185,18 @@ fun ReaderScreen(
     val doc = docState.second
 
     // Tela cheia (opcional) e tela sempre ligada enquanto lê.
-    // Sem tela cheia, os gestos de borda do sistema (One Hand Operation+, voltar) funcionam sempre na primeira vez.
-    val fullscreen = remember { Prefs(ctx).readerFullscreen }
+    // Padrão: some só a barra de cima. A barra de navegação fica, porque com ela escondida os gestos de
+    // borda (voltar, One Hand Operation+) podem não chegar ao app.
+    val fsMode = remember { Prefs(ctx).readerFullscreenMode }
     DisposableEffect(Unit) {
         val window = activity.window
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val ctrl = WindowCompat.getInsetsController(window, window.decorView)
-        if (fullscreen) {
+        if (fsMode != 0) {
             ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            ctrl.hide(WindowInsetsCompat.Type.systemBars())
+            ctrl.hide(if (fsMode == 2) WindowInsetsCompat.Type.systemBars() else WindowInsetsCompat.Type.statusBars())
         }
+        KeyLog.note("leitor aberto (tela cheia: ${listOf("desligada", "só barra de cima", "total")[fsMode.coerceIn(0, 2)]})")
         onDispose {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             ctrl.show(WindowInsetsCompat.Type.systemBars())
