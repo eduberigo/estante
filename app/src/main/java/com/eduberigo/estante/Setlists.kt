@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -65,6 +66,7 @@ fun SetlistContent(
     var deleting by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
     var ordering by remember { mutableStateOf(false) }
+    var folderPick by remember { mutableStateOf(false) }
 
     val entries by produceState(emptyList<Entry>(), paths) {
         value = withContext(Dispatchers.IO) {
@@ -77,7 +79,7 @@ fun SetlistContent(
 
     Column(Modifier.fillMaxSize()) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -91,6 +93,7 @@ fun SetlistContent(
                 }
                 OutlinedButton(enabled = paths.isNotEmpty(), onClick = { exporting = true }) { Text("Exportar") }
                 OutlinedButton(onClick = { renaming = true }) { Text("Renomear") }
+                OutlinedButton(onClick = { folderPick = true }) { Text(manual.folder?.let { "Pasta: $it" } ?: "Pasta…", maxLines = 1) }
                 OutlinedButton(onClick = { deleting = true }) { Text("Excluir") }
             } else if (auto != null) {
                 OutlinedButton(onClick = {
@@ -213,6 +216,9 @@ fun SetlistContent(
     if (exporting && manual != null) {
         ExportDialog(manual) { exporting = false }
     }
+    if (folderPick && manual != null) {
+        SetlistFolderDialog(lib, listOf(manual.id), manual.name) { folderPick = false }
+    }
     if (deleting && manual != null) {
         AlertDialog(
             onDismissRequest = { deleting = false },
@@ -266,7 +272,18 @@ fun AddToSetlistDialog(lib: Library, paths: List<String>, onDismiss: () -> Unit)
                 val listScroll = rememberScrollState()
                 // Barra discreta à direita: mostra que há mais setlists para baixo.
                 Column(Modifier.heightIn(max = 420.dp).scrollBar(listScroll).verticalScroll(listScroll)) {
-                    lib.setlists.forEach { s ->
+                    val groups = lib.folders().map { f -> f to lib.setlists.filter { it.folder == f } }.filter { it.second.isNotEmpty() } +
+                        listOf<Pair<String?, List<Setlist>>>(null to lib.setlists.filter { it.folder == null })
+                    groups.forEach { (f, list) ->
+                    if (f != null || groups.size > 1) {
+                        Text(
+                            f ?: "Sem pasta",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 2.dp),
+                        )
+                    }
+                    list.forEach { s ->
                         val has = !many && s.items.any { it.path == paths.firstOrNull() }
                         Row(
                             Modifier
@@ -291,6 +308,7 @@ fun AddToSetlistDialog(lib: Library, paths: List<String>, onDismiss: () -> Unit)
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
                     }
                 }
             }
@@ -527,5 +545,76 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
     ) {
         androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = onChange)
         Text(label, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+
+/** Mover setlist(s) para uma pasta (ou tirar da pasta). Só organização: nenhuma partitura muda. */
+@Composable
+fun SetlistFolderDialog(lib: Library, ids: List<String>, title: String, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var creating by remember { mutableStateOf(false) }
+    val current = lib.setlists.filter { it.id in ids }.map { it.folder }.distinct().singleOrNull()
+    fun choose(f: String?) {
+        lib.moveToFolder(ids, f)
+        Toast.makeText(ctx, if (f == null) "Fora das pastas" else "Na pasta \"$f\"", Toast.LENGTH_SHORT).show()
+        onDismiss()
+    }
+    if (creating) {
+        NameDialog("Nova pasta de setlists", "", onDismiss = { creating = false }) { n ->
+            creating = false
+            lib.createFolder(n)?.let { choose(it) }
+        }
+        return
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Pasta de \"$title\"", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        text = {
+            val sc = rememberScrollState()
+            Column(Modifier.heightIn(max = 420.dp).scrollBar(sc).verticalScroll(sc)) {
+                ActionRow("+ Nova pasta…") { creating = true }
+                HorizontalDivider()
+                ActionRow((if (current == null) "● " else "○ ") + "Sem pasta") { choose(null) }
+                lib.folders().forEach { f ->
+                    val n = lib.setlists.count { it.folder == f }
+                    ActionRow((if (current == f) "● " else "○ ") + "$f  ($n)") { choose(f) }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+/** Opções de uma pasta de setlists: renomear, apagar (os setlists continuam, sem pasta). */
+@Composable
+fun SetlistFolderMenu(lib: Library, folder: String, onDismiss: () -> Unit) {
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    when {
+        renaming -> NameDialog("Renomear pasta", folder, onDismiss = onDismiss) { n ->
+            lib.renameFolder(folder, n)
+            onDismiss()
+        }
+        deleting -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Apagar a pasta \"$folder\"?") },
+            text = { Text("Só a pasta sai. Os setlists que estão nela continuam, sem pasta.") },
+            confirmButton = { TextButton(onClick = { lib.deleteFolder(folder); onDismiss() }) { Text("Apagar pasta") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+        )
+        else -> AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(folder) },
+            text = {
+                Column {
+                    ActionRow("Renomear pasta…") { renaming = true }
+                    ActionRow("Apagar pasta…") { deleting = true }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Fechar") } },
+        )
     }
 }

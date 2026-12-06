@@ -19,7 +19,7 @@ object SearchIndex {
 
     val size: Int get() = items.size
 
-    private fun signature(roots: List<File>) = roots.joinToString("|") { it.absolutePath }
+    private fun signature(roots: List<File>) = roots.map { it.absolutePath }.sorted().joinToString("|")
 
     private fun make(roots: List<File>, path: String): Item {
         val root = roots
@@ -46,49 +46,127 @@ object SearchIndex {
         }
     }
 
+    /**
+     * O índice fica guardado por pasta do Início (index2.txt). Ao abrir o app, cada pasta que já está
+     * guardada carrega na hora; só uma pasta nova (nunca indexada) é lida do zero. Assim, se o cartão de
+     * memória demorar a aparecer, ou a ordem das pastas mudar, o índice não recomeça.
+     */
     private suspend fun ensureIndex(ctx: Context, roots: List<File>, force: Boolean, onProgress: (Int) -> Unit) {
         withContext(Dispatchers.IO) {
             val s = signature(roots)
             if (!force && sig == s && items.isNotEmpty()) return@withContext
-            val cache = File(ctx.filesDir, "index.txt")
-            if (!force && cache.exists()) {
-                val lines = try { cache.readLines() } catch (e: Exception) { emptyList() }
-                if (lines.isNotEmpty() && lines[0] == s) {
-                    items = lines.drop(1).filter { it.isNotBlank() && !Excluded.has(it) }.map { make(roots, it) }
-                    sig = s
-                    return@withContext
+            val cacheFile = File(ctx.filesDir, "index2.txt")
+            val cached = if (force) LinkedHashMap() else readCache(cacheFile)
+            if (!force && cached.isEmpty()) {
+                // Índice do formato antigo (uma lista só): aproveita, se for das mesmas pastas.
+                val old = File(ctx.filesDir, "index.txt")
+                try {
+                    if (old.exists()) {
+                        val lines = old.readLines()
+                        if (lines.isNotEmpty() && lines[0].split("|").sorted().joinToString("|") == s) {
+                            val paths = lines.drop(1).filter { it.isNotBlank() }
+                            for (r in roots) cached[r.absolutePath] = paths.filter { it.startsWith(r.absolutePath + "/") }
+                        }
+                    }
+                } catch (_: Exception) {
                 }
+            }
+            val all = if (force) readCache(cacheFile) else cached
+            val per = LinkedHashMap<String, List<String>>()
+            var counted = 0
+            for (root in roots) {
+                val key = root.absolutePath
+                val have = cached[key]
+                if (have != null) {
+                    per[key] = have
+                    continue
+                }
+                val list = ArrayList<String>()
+                if (!Excluded.has(key)) {
+                    root.walkTopDown()
+                        // Pastas tiradas do app (fora do app) não são lidas.
+                        .onEnter { it == root || (!it.name.startsWith(".") && it.name != "Estante-Lixeira" && !Excluded.has(it.absolutePath)) }
+                        .forEach { f ->
+                            ensureActive()
+                            if (f.isFile && !f.name.startsWith(".") && Fs.kindOf(f, false) != Kind.OTHER && !Excluded.has(f.absolutePath)) {
+                                list.add(f.absolutePath)
+                                counted++
+                                if (counted % 250 == 0) onProgress(counted)
+                            }
+                        }
+                }
+                per[key] = list
             }
             val seen = HashSet<String>()
             val out = ArrayList<Item>()
-            for (root in roots) {
-                if (Excluded.has(root.absolutePath)) continue
-                root.walkTopDown()
-                    // Pastas tiradas do app (fora do app) não são lidas.
-                    .onEnter { it == root || (!it.name.startsWith(".") && it.name != "Estante-Lixeira" && !Excluded.has(it.absolutePath)) }
-                    .forEach { f ->
-                        ensureActive()
-                        if (f.isFile && !f.name.startsWith(".") && Fs.kindOf(f, false) != Kind.OTHER &&
-                            !Excluded.has(f.absolutePath) && seen.add(f.absolutePath)
-                        ) {
-                            out.add(make(roots, f.absolutePath))
-                            if (out.size % 250 == 0) onProgress(out.size)
-                        }
-                    }
+            for ((_, list) in per) for (p in list) {
+                if (!Excluded.has(p) && seen.add(p)) out.add(make(roots, p))
             }
             items = out
             sig = s
-            try {
-                cache.bufferedWriter().use { w ->
-                    w.write(s)
+            lastFull = if (force) System.currentTimeMillis() else lastFull
+            val walked = per.keys.count { it !in cached }
+            android.util.Log.i(
+                "Estante",
+                "índice: ${per.size - walked} pasta(s) do índice guardado, $walked lida(s) agora, ${out.size} arquivos" +
+                    if (force) " (releitura)" else "",
+            )
+            // Guarda as pastas atuais e também as que só estão indisponíveis agora (cartão fora),
+            // para não ler tudo de novo quando voltarem. Pastas que existem mas saíram do Início caem fora.
+            val keep = LinkedHashMap<String, List<String>>(per)
+            for ((k, v) in all) if (k !in keep && !File(k).isDirectory) keep[k] = v
+            if (keep != all || per.keys.any { it !in cached }) writeCache(cacheFile, keep)
+        }
+    }
+
+    /** Hora da última leitura completa das pastas (para não repetir a cada volta ao app). */
+    @Volatile var lastFull = 0L
+        private set
+
+    private fun readCache(f: File): LinkedHashMap<String, List<String>> {
+        val m = LinkedHashMap<String, List<String>>()
+        try {
+            if (!f.exists()) return m
+            var cur: ArrayList<String>? = null
+            var ok = false
+            f.forEachLine { line ->
+                when {
+                    line == "#fim" -> ok = true
+                    line.startsWith("#pasta\t") -> {
+                        cur = ArrayList<String>().also { m[line.removePrefix("#pasta\t")] = it }
+                    }
+                    line.isNotBlank() -> cur?.add(line)
+                }
+            }
+            // Arquivo cortado no meio (app fechado enquanto gravava): não confia.
+            if (!ok) m.clear()
+        } catch (_: Exception) {
+            m.clear()
+        }
+        return m
+    }
+
+    @Synchronized
+    private fun writeCache(f: File, m: Map<String, List<String>>) {
+        try {
+            val tmp = File(f.path + ".tmp")
+            tmp.bufferedWriter().use { w ->
+                for ((root, list) in m) {
+                    w.write("#pasta\t$root")
                     w.newLine()
-                    for (item in out) {
-                        w.write(item.path)
+                    for (p in list) {
+                        w.write(p)
                         w.newLine()
                     }
                 }
-            } catch (_: Exception) {
+                w.write("#fim")
+                w.newLine()
             }
+            if (!tmp.renameTo(f)) {
+                f.delete()
+                tmp.renameTo(f)
+            }
+        } catch (_: Exception) {
         }
     }
 

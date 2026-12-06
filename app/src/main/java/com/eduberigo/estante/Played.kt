@@ -3,6 +3,7 @@ package com.eduberigo.estante
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -276,13 +277,20 @@ internal fun PlayedContent(
             LazyColumn(Modifier.fillMaxSize()) {
                 items(shown, key = { it.key }) { s ->
                     val e = Fs.entryOrMissing(File(s.paths.last()))
+                    val sel = LocalSelection.current
+                    val marked = state.isSel(e.path)
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .background(if (marked) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                             .combinedClickable(onClick = { onClick(e) }, onLongClick = { onLong(e) })
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // Seleção de vários: caixinha marcada/desmarcada em cada música.
+                        if (sel != null) {
+                            androidx.compose.material3.Checkbox(checked = e.path in sel, onCheckedChange = { onClick(e) })
+                        }
                         Text(
                             "${s.count}×",
                             style = MaterialTheme.typography.titleMedium,

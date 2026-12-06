@@ -632,8 +632,11 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     LaunchedEffect(resumed) {
         if (resumed > 1) {
             state.reloadTick++
-            SearchIndex.ensure(ctx, state.searchRoots(volumes), force = true) { }
-            state.indexVersion++
+            // Voltou ao app: relê as pastas em silêncio, no máximo a cada 10 minutos.
+            if (System.currentTimeMillis() - SearchIndex.lastFull > 10 * 60_000L) {
+                SearchIndex.ensure(ctx, state.searchRoots(volumes), force = true) { }
+                state.indexVersion++
+            }
         }
     }
     var newSetlist by remember { mutableStateOf(false) }

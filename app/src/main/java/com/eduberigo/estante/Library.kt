@@ -15,13 +15,16 @@ data class SetItem(val path: String, val name: String? = null) {
 }
 
 /** Setlist: só uma lista ordenada de caminhos. Nenhum arquivo é copiado. */
-data class Setlist(val id: String, val name: String, val items: List<SetItem>)
+data class Setlist(val id: String, val name: String, val items: List<SetItem>, val folder: String? = null)
 
 /** Uma vez que a partitura ficou aberta tempo suficiente para contar como "tocada". */
 data class Play(val time: Long, val path: String, val seconds: Int)
 
 /** Partitura aberta no leitor (para "Recentes"). */
 data class Opened(val time: Long, val path: String)
+
+/** Quantas aberturas os Recentes guardam (cada uma é uma linha curta; 50 mil ≈ alguns MB). */
+private const val MaxOpened = 50_000
 
 /** Setlists automáticos, calculados a partir do histórico. */
 data class AutoSetlist(val id: String, val name: String, val items: List<String>)
@@ -32,20 +35,77 @@ class Library(ctx: Context) {
 
     var setlists by mutableStateOf(loadSetlists())
         private set
+
+    // ---------- pastas de setlists (só organização; nenhum arquivo muda) ----------
+    private val folderFile = File(ctx.filesDir, "setlist-pastas.json")
+
+    /** Pastas criadas, na ordem em que foram criadas (podem estar vazias). */
+    var setFolders by mutableStateOf(loadFolders())
+        private set
+
+    /** Pastas existentes: as criadas + as que algum setlist usa (ex.: vindas de um backup). */
+    fun folders(): List<String> = (setFolders + setlists.mapNotNull { it.folder }).distinct()
+
+    fun createFolder(name: String): String? {
+        val n = name.trim()
+        if (n.isEmpty()) return null
+        if (folders().none { it.equals(n, ignoreCase = true) }) {
+            setFolders = setFolders + n
+            saveFolders()
+        }
+        return folders().first { it.equals(n, ignoreCase = true) }
+    }
+
+    fun renameFolder(old: String, new: String) {
+        val n = new.trim()
+        if (n.isEmpty() || n == old) return
+        setFolders = (setFolders.map { if (it == old) n else it } + if (old !in setFolders) listOf(n) else emptyList()).distinct()
+        saveFolders()
+        setlists = setlists.map { if (it.folder == old) it.copy(folder = n) else it }
+        saveSetlists()
+    }
+
+    /** Apaga só a pasta: os setlists dela continuam, sem pasta. */
+    fun deleteFolder(name: String) {
+        setFolders = setFolders - name
+        saveFolders()
+        if (setlists.any { it.folder == name }) {
+            setlists = setlists.map { if (it.folder == name) it.copy(folder = null) else it }
+            saveSetlists()
+        }
+    }
+
+    fun moveToFolder(ids: Collection<String>, folder: String?) {
+        setlists = setlists.map { if (it.id in ids) it.copy(folder = folder) else it }
+        saveSetlists()
+    }
+
+    private fun loadFolders(): List<String> = try {
+        if (!folderFile.exists()) emptyList() else JSONArray(folderFile.readText()).let { a -> (0 until a.length()).map { a.getString(it) } }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun saveFolders() {
+        try {
+            folderFile.writeText(JSONArray(setFolders).toString())
+        } catch (_: Exception) {
+        }
+    }
     var history by mutableStateOf(loadHistory())
         private set
 
     private val openFile = File(ctx.filesDir, "abertos.tsv")
 
-    /** Tudo o que foi aberto no leitor, do mais antigo para o mais novo (até ~5000). */
+    /** Tudo o que foi aberto no leitor, do mais antigo para o mais novo (até 50 mil aberturas). */
     var opened by mutableStateOf(loadOpened())
         private set
 
     fun recordOpen(path: String) {
         val o = Opened(System.currentTimeMillis(), path)
-        opened = (opened + o).takeLast(5000)
+        opened = (opened + o).takeLast(MaxOpened)
         try {
-            if (opened.size >= 5000 && openFile.length() > 600_000) saveOpened() else openFile.appendText("${o.time}\t${o.path}\n")
+            if (opened.size >= MaxOpened && openFile.length() > MaxOpened * 130L) saveOpened() else openFile.appendText("${o.time}\t${o.path}\n")
         } catch (_: Exception) {
         }
     }
@@ -133,9 +193,10 @@ class Library(ctx: Context) {
                 val o = arr.getJSONObject(i)
                 val items = o.getJSONArray("items")
                 Setlist(
-                    o.getString("id"),
-                    o.getString("name"),
-                    (0 until items.length()).map { k ->
+                    id = o.getString("id"),
+                    name = o.getString("name"),
+                    folder = o.optString("folder").ifEmpty { null },
+                    items = (0 until items.length()).map { k ->
                         val x = items.get(k)
                         if (x is JSONObject) {
                             SetItem(x.getString("path"), x.optString("name").ifEmpty { null })
@@ -158,6 +219,7 @@ class Library(ctx: Context) {
                     JSONObject()
                         .put("id", s.id)
                         .put("name", s.name)
+                        .apply { if (s.folder != null) put("folder", s.folder) }
                         .put(
                             "items",
                             JSONArray().also { a ->

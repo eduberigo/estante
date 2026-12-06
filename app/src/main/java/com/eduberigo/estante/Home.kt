@@ -27,10 +27,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -44,6 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -155,8 +159,13 @@ internal fun HomeContent(
     onOrganize: () -> Unit,
 ) {
     val gs = remember { LazyGridState(state.scrollMem["#home"] ?: 0) }
+    var newFolder by remember { mutableStateOf(false) }
+    var folderMenu by remember { mutableStateOf<String?>(null) }
+    var moveSetlist by remember { mutableStateOf<Setlist?>(null) }
     val autos = remember(lib.history) { lib.autoSetlists() }
     val recents = remember(lib.opened) { recentFiles(lib, 8) }
+    // Quantas músicas diferentes já foram abertas (a tela Recentes mostra todas).
+    val recentTotal = remember(lib.opened) { lib.opened.asSequence().map { it.path }.toHashSet().size }
     DisposableEffect(gs) { onDispose { state.scrollMem["#home"] = gs.firstVisibleItemIndex } }
     val view = state.homeView
     val columns = when (view) {
@@ -182,15 +191,15 @@ internal fun HomeContent(
             }
         }
     }
-    fun LazyGridScope.iconTile(key: String, icon: Int, title: String, detail: String?, onTap: () -> Unit) {
+    fun LazyGridScope.iconTile(key: String, icon: Int, title: String, detail: String?, onLongTap: (() -> Unit)? = null, onTap: () -> Unit) {
         item(key = key) {
             if (view == 0) {
                 GridItem(
                     e = Entry(File(key), Kind.OTHER, 0L, 0L), label = title, selected = false, fav = false,
-                    subtitle = detail, dim = false, onClick = onTap, onLong = onTap, icon = icon,
+                    subtitle = detail, dim = false, onClick = onTap, onLong = onLongTap ?: onTap, icon = icon,
                 )
             } else {
-                HomeRow(icon = icon, title = title, detail = detail, dim = false, selected = false, onClick = onTap, onLong = onTap)
+                HomeRow(icon = icon, title = title, detail = detail, dim = false, selected = false, onClick = onTap, onLong = onLongTap ?: onTap)
             }
         }
     }
@@ -219,18 +228,51 @@ internal fun HomeContent(
                 }
                 "sets" -> {
                     full("h-sets") {
-                        HomeHeader(title, lib.setlists.size, collapsed, { state.toggleCollapsed(sec) }, "+ Novo", onNewSetlist)
+                        HomeHeader(
+                            title, lib.setlists.size, collapsed, { state.toggleCollapsed(sec) }, "+ Novo", onNewSetlist,
+                            action2 = "+ Pasta", onAction2 = { newFolder = true },
+                        )
                     }
                     if (SetlistRepair.missing.isNotEmpty() || SetlistRepair.swaps.isNotEmpty()) {
                         full("h-sets-repair") { RepairNotice { state.repairOpen = true } }
                     }
                     if (collapsed) continue
-                    if (lib.setlists.isEmpty()) full("e-sets") { HintText("Nenhum setlist ainda. Toque em \"+ Novo\".") }
-                    lib.setlists.forEach { sl ->
-                        iconTile("s:" + sl.id, R.drawable.ic_setlist, sl.name, "${sl.items.size} ${if (sl.items.size == 1) "música" else "músicas"}") {
-                            onOpenSetlist(sl.id)
+                    val folders = lib.folders()
+                    if (lib.setlists.isEmpty() && folders.isEmpty()) {
+                        full("e-sets") { HintText("Nenhum setlist ainda. Toque em \"+ Novo\". Para organizar, crie pastas em \"+ Pasta\".") }
+                    }
+                    fun setTile(sl: Setlist) {
+                        iconTile(
+                            "s:" + sl.id, R.drawable.ic_setlist, sl.name,
+                            "${sl.items.size} ${if (sl.items.size == 1) "música" else "músicas"}",
+                            onLongTap = { moveSetlist = sl },
+                        ) { onOpenSetlist(sl.id) }
+                    }
+                    // Pastas de setlists: cada uma recolhe/abre; segurar (ou ⋮) para renomear/apagar.
+                    folders.forEach { f ->
+                        val inside = lib.setlists.filter { it.folder == f }
+                        val key = "sf:$f"
+                        val fc = key in state.homeCollapsed
+                        full("hf:$f") {
+                            SetlistFolderRow(f, inside.size, fc, onToggle = { state.toggleCollapsed(key) }, onMenu = { folderMenu = f })
+                        }
+                        if (!fc) {
+                            if (inside.isEmpty()) full("ef:$f") { HintText("Pasta vazia. Segure o dedo num setlist para pôr nesta pasta.") }
+                            inside.forEach { setTile(it) }
                         }
                     }
+                    val loose = lib.setlists.filter { it.folder == null }
+                    if (folders.isNotEmpty() && loose.isNotEmpty()) {
+                        full("hf-none") {
+                            Text(
+                                "Sem pasta",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 2.dp),
+                            )
+                        }
+                    }
+                    loose.forEach { setTile(it) }
                 }
                 "auto" -> {
                     full("h-auto") { HomeHeader(title, autos.size, collapsed, { state.toggleCollapsed(sec) }) }
@@ -244,7 +286,11 @@ internal fun HomeContent(
                 }
                 "recent" -> {
                     full("h-recent") {
-                        HomeHeader(title, null, collapsed, { state.toggleCollapsed(sec) }, "Ver por data") { state.openRecent() }
+                        HomeHeader(
+                            title, recentTotal, collapsed, { state.toggleCollapsed(sec) },
+                            action = "Ver todas", onAction = { state.openRecent() },
+                            onTitle = { state.openRecent() }, actionWhenCollapsed = true,
+                        )
                     }
                     if (collapsed) continue
                     if (recents.isEmpty()) full("e-recent") { HintText("As partituras que você abrir aparecem aqui, com o dia e a hora.") }
@@ -336,6 +382,41 @@ internal fun HomeContent(
             }
         }
     }
+
+    if (newFolder) {
+        NameDialog("Nova pasta de setlists", "", onDismiss = { newFolder = false }) { n ->
+            lib.createFolder(n)
+            newFolder = false
+        }
+    }
+    folderMenu?.let { f -> SetlistFolderMenu(lib, f) { folderMenu = null } }
+    moveSetlist?.let { sl -> SetlistFolderDialog(lib, listOf(sl.id), sl.name) { moveSetlist = null } }
+}
+
+/** Cabeçalho de uma pasta de setlists no Início. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SetlistFolderRow(name: String, count: Int, collapsed: Boolean, onToggle: () -> Unit, onMenu: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 6.dp, top = 4.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .combinedClickable(onClick = onToggle, onLongClick = onMenu)
+            .padding(start = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(if (collapsed) "▸" else "▾", color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(18.dp))
+        Icon(painterResource(R.drawable.ic_folder), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Text(
+            "$name  ($count)",
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(start = 8.dp),
+        )
+        IconButton(onClick = onMenu) { Icon(Icons.Filled.MoreVert, "Opções da pasta $name") }
+    }
 }
 
 /** Título de seção do Início: toca para minimizar/abrir; ação opcional à direita. */
@@ -347,27 +428,50 @@ private fun HomeHeader(
     onToggle: () -> Unit,
     action: String? = null,
     onAction: (() -> Unit)? = null,
+    action2: String? = null,
+    onAction2: (() -> Unit)? = null,
+    onTitle: (() -> Unit)? = null,
+    actionWhenCollapsed: Boolean = false,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggle).padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        if (onTitle == null) {
+            Row(
+                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggle).padding(horizontal = 8.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    if (collapsed) "▸" else "▾",
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.width(20.dp),
+                )
+                Text(
+                    title + if (count != null && (collapsed || count > 0)) "  ($count)" else "",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        } else {
+            // A setinha recolhe/abre a seção; o título abre a lista completa.
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onToggle).padding(horizontal = 8.dp, vertical = 10.dp)
+                    .semantics { contentDescription = "Recolher ou abrir $title" },
+            ) {
+                Text(if (collapsed) "▸" else "▾", color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(20.dp))
+            }
             Text(
-                if (collapsed) "▸" else "▾",
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.width(20.dp),
-            )
-            Text(
-                title + if (count != null && (collapsed || count > 0)) "  ($count)" else "",
+                title + if (count != null) "  ($count)" else "",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onTitle).padding(vertical = 10.dp, horizontal = 4.dp),
             )
         }
-        if (action != null && onAction != null && !collapsed) {
+        if (action2 != null && onAction2 != null && (!collapsed || actionWhenCollapsed)) {
+            TextButton(onClick = onAction2) { Text(action2) }
+        }
+        if (action != null && onAction != null && (!collapsed || actionWhenCollapsed)) {
             TextButton(onClick = onAction) { Text(action) }
         }
     }
