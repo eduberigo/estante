@@ -130,16 +130,23 @@ object Unify {
     private fun md5Of(f: File): String {
         val k = "${f.absolutePath}\t${f.length()}\t${f.lastModified()}"
         md5Cache[k]?.let { return it }
-        return md5(f).also { md5Cache[k] = it; md5New++ }
+        return md5(f).also {
+            md5Cache[k] = it
+            md5New++
+            // Guarda aos poucos: se o app for fechado no meio da primeira procura, o que já foi comparado fica.
+            if (md5New % 200 == 0) saveMd5(null)
+        }
     }
 
-    private fun saveMd5(keep: Set<String>) {
+    /** keep = só os arquivos que ainda têm cópias (null = guarda tudo o que já foi comparado). */
+    @Synchronized
+    private fun saveMd5(keep: Set<String>?) {
         val mf = md5File ?: return
         try {
             val tmp = File(mf.path + ".tmp")
             tmp.bufferedWriter().use { w ->
                 for ((k, v) in md5Cache) {
-                    if (k.substringBefore('\t') !in keep) continue
+                    if (keep != null && k.substringBefore('\t') !in keep) continue
                     w.write(k); w.write("\t"); w.write(v); w.newLine()
                 }
             }
