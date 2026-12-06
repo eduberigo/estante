@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -66,10 +67,26 @@ object Unify {
     private val folderSets = HashMap<String, String>()
     private var setsFile: File? = null
 
+    /** Última procura (fica na memória enquanto o app está aberto: voltar à tela não procura do zero). */
+    @Volatile var lastGroups: List<DupGroup>? = null
+
+    /** Comparações de conteúdo já feitas: "caminho\ttamanho\tdata" → md5 (guardado em unificar-md5.tsv). */
+    private val md5Cache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private var md5File: File? = null
+
     fun init(ctx: Context) {
         if (file != null) return
         val f = File(ctx.filesDir, "unificar.json")
         file = f
+        val mf = File(ctx.filesDir, "unificar-md5.tsv")
+        md5File = mf
+        try {
+            if (mf.exists()) mf.forEachLine { l ->
+                val i = l.lastIndexOf('\t')
+                if (i > 0) md5Cache[l.substring(0, i)] = l.substring(i + 1)
+            }
+        } catch (_: Exception) {
+        }
         try {
             if (f.exists()) JSONObject(f.readText()).let { o -> o.keys().forEach { k -> decisions[k] = o.getString(k) } }
         } catch (_: Exception) {
@@ -87,10 +104,49 @@ object Unify {
         save()
     }
 
+    /** Várias decisões de uma vez (pasta principal, "preferir as anotadas"): grava uma vez só. */
+    fun decideAll(m: Map<String, String>) {
+        if (m.isEmpty()) return
+        decisions.putAll(m)
+        save()
+    }
+
+    /** Grava num arquivo temporário e troca: se o app fechar no meio, o arquivo anterior fica inteiro. */
     private fun save() {
         val f = file ?: return
         try {
-            f.writeText(JSONObject(decisions.toMap() as Map<*, *>).toString())
+            val tmp = File(f.path + ".tmp")
+            tmp.writeText(JSONObject(decisions.toMap() as Map<*, *>).toString())
+            if (!tmp.renameTo(f)) {
+                f.delete()
+                tmp.renameTo(f)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private var md5New = 0
+
+    private fun md5Of(f: File): String {
+        val k = "${f.absolutePath}\t${f.length()}\t${f.lastModified()}"
+        md5Cache[k]?.let { return it }
+        return md5(f).also { md5Cache[k] = it; md5New++ }
+    }
+
+    private fun saveMd5(keep: Set<String>) {
+        val mf = md5File ?: return
+        try {
+            val tmp = File(mf.path + ".tmp")
+            tmp.bufferedWriter().use { w ->
+                for ((k, v) in md5Cache) {
+                    if (k.substringBefore('\t') !in keep) continue
+                    w.write(k); w.write("\t"); w.write(v); w.newLine()
+                }
+            }
+            if (!tmp.renameTo(mf)) {
+                mf.delete()
+                tmp.renameTo(mf)
+            }
         } catch (_: Exception) {
         }
     }
@@ -116,14 +172,16 @@ object Unify {
             .filter { it.value.size > 1 }
         val total = byName.size
         var done = 0
-        byName.mapNotNull { (k, paths) ->
+        md5New = 0
+        val t0 = System.currentTimeMillis()
+        val res = byName.mapNotNull { (k, paths) ->
             done++
             if (done % 20 == 0) withContext(Dispatchers.Main) { progress(done, total) }
             val files = paths.map(::File).filter { it.isFile }
             if (files.size < 2) return@mapNotNull null
             val sizes = files.map { it.length() }
             val identical = sizes.distinct().size == 1 && try {
-                files.map { md5(it) }.distinct().size == 1
+                files.map { md5Of(it) }.distinct().size == 1
             } catch (e: Exception) {
                 false
             }
@@ -135,6 +193,13 @@ object Unify {
                 identical,
             )
         }.sortedWith(compareBy(NaturalOrder) { it.name })
+        if (md5New > 0) saveMd5(res.flatMap { g -> g.copies.map { it.path } }.toHashSet())
+        android.util.Log.i(
+            "Estante",
+            "unificar: ${res.size} grupos, $md5New comparação(ões) nova(s), ${System.currentTimeMillis() - t0} ms",
+        )
+        lastGroups = res
+        res
     }
 
     class Result(val groups: Int, val removed: Int, val notesMoved: Int, val conflicts: List<String>, val setlists: List<String>)
@@ -233,15 +298,28 @@ internal fun UnifyContent(
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var groups by remember { mutableStateOf<List<DupGroup>?>(null) }
+    val prefs = remember { Prefs(ctx) }
+    // A última procura aparece na hora (voltar ao app ou à tela não recomeça do zero).
+    var groups by remember { mutableStateOf(Unify.lastGroups) }
     var prog by remember { mutableStateOf(0 to 0) }
-    var tab by remember { mutableStateOf(0) } // 0 = a decidir, 1 = decididas, 2 = versões diferentes, 3 = manter todas
-    var filter by remember { mutableStateOf("") }
+    var refreshing by remember { mutableStateOf(false) }
+    // Aba e busca ficam guardadas: voltando ao app (mesmo depois de o Android fechá-lo), continua de onde parou.
+    var tab by remember { mutableStateOf(prefs.unifyTab) } // 0 = a decidir, 1 = decididas, 2 = versões diferentes, 3 = manter todas
+    var filter by remember { mutableStateOf(prefs.unifyFilter) }
     var pickFolder by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(state.reloadTick) {
+        refreshing = true
+        // O índice precisa estar carregado, senão a procura acha menos cópias do que existem.
+        SearchIndex.ensure(ctx, state.searchRoots(volumes), force = false) { }
         groups = Unify.scan(ctx) { a, b -> prog = a to b }
+        refreshing = false
+    }
+    // Marca que esta tela está aberta: se o Android fechar o app em segundo plano, ela reabre aqui.
+    DisposableEffect(Unit) {
+        prefs.unifyOpen = true
+        onDispose { prefs.unifyOpen = false }
     }
     val gs = groups
     if (gs == null) {
@@ -265,6 +343,17 @@ internal fun UnifyContent(
     val tokens = Fs.norm(filter).split(' ').filter { it.isNotBlank() }
     val shown = gs.filter { status(it) == tab && tokens.all { t -> it.key.contains(t) } }
     androidx.compose.runtime.SideEffect { state.visible = emptyList() }
+    // Posição na lista, por aba: guarda a música que está no topo e volta para ela.
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val currentShown by androidx.compose.runtime.rememberUpdatedState(shown)
+    LaunchedEffect(tab) {
+        val k = prefs.unifyKey(tab)
+        val i = currentShown.indexOfFirst { it.key == k }
+        listState.scrollToItem(if (i >= 0) i else 0)
+        androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex }.collect { idx ->
+            currentShown.getOrNull(idx)?.let { prefs.setUnifyKey(tab, it.key) }
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         Text(
@@ -279,7 +368,7 @@ internal fun UnifyContent(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf("A decidir", "Decididas", "Versões diferentes", "Manter todas").forEachIndexed { i, l ->
-                FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text("$l (${counts[i]})") })
+                FilterChip(selected = tab == i, onClick = { tab = i; prefs.unifyTab = i }, label = { Text("$l (${counts[i]})") })
             }
         }
         Row(
@@ -290,14 +379,16 @@ internal fun UnifyContent(
             TextButton(onClick = { pickFolder = true }) { Text("Escolher pela pasta principal…") }
             TextButton(onClick = {
                 // Onde só uma cópia tem anotações ou estrelas, ela vira a principal.
+                val m = HashMap<String, String>()
                 gs.filter { status(it) == 0 }.forEach { g ->
                     val marked = g.copies.filter { it.notes || it.stars > 0 }
-                    if (marked.size == 1) Unify.decide(g.key, marked[0].path)
+                    if (marked.size == 1) m[g.key] = marked[0].path
                 }
+                Unify.decideAll(m)
             }) { Text("Preferir as que têm anotações/estrelas") }
         }
         OutlinedTextField(
-            value = filter, onValueChange = { filter = it }, singleLine = true,
+            value = filter, onValueChange = { filter = it; prefs.unifyFilter = it }, singleLine = true,
             placeholder = { Text("Procurar música…") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         )
@@ -305,6 +396,10 @@ internal fun UnifyContent(
             Button(enabled = counts[1] > 0 && !busy, onClick = { confirm = true }) { Text("Unificar as decididas (${counts[1]})") }
         }
         HorizontalDivider(Modifier.padding(top = 4.dp))
+        if (refreshing) {
+            // Atualizando em segundo plano (as decisões e a lista continuam valendo).
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
         if (shown.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(
@@ -318,7 +413,7 @@ internal fun UnifyContent(
                 )
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState) {
                 items(shown, key = { it.key }) { g ->
                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -390,10 +485,12 @@ internal fun UnifyContent(
                         folders.forEach { (dir, n) ->
                             Row(
                                 Modifier.fillMaxWidth().clickable {
+                                    val m = HashMap<String, String>()
                                     undecided.forEach { g ->
                                         val here = g.copies.filter { File(it.path).parent == dir }
-                                        if (here.size == 1) Unify.decide(g.key, here[0].path)
+                                        if (here.size == 1) m[g.key] = here[0].path
                                     }
+                                    Unify.decideAll(m)
                                     pickFolder = false
                                 }.padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -443,12 +540,15 @@ internal fun UnifyContent(
                 TextButton(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
-                        val r = Unify.apply(ctx, lib, state, volumes, gs, toTrash, makeSetlists)
+                        // Não para no meio se o app for para o segundo plano.
+                        val r = withContext(kotlinx.coroutines.NonCancellable) {
+                            Unify.apply(ctx, lib, state, volumes, gs, toTrash, makeSetlists)
+                        }
                         busy = false
                         confirm = false
-                        onDone(r)
+                        Unify.lastGroups = null
                         groups = null
-                        groups = Unify.scan(ctx) { a, b -> prog = a to b }
+                        onDone(r) // procura de novo (reloadTick)
                     }
                 }) { Text("Unificar") }
             },

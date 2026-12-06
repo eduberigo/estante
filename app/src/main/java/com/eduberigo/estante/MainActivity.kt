@@ -225,6 +225,19 @@ class Prefs(ctx: Context) {
             else if (sp.getBoolean("readerFullscreen", true)) 1 else 0
         set(v) { sp.edit().putInt("readerFullscreenMode", v).apply() }
 
+    // Unificar cópias: tela aberta, aba, busca e posição (para continuar de onde parou).
+    var unifyOpen: Boolean
+        get() = sp.getBoolean("unifyOpen", false)
+        set(v) { sp.edit().putBoolean("unifyOpen", v).apply() }
+    var unifyTab: Int
+        get() = sp.getInt("unifyTab", 0)
+        set(v) { sp.edit().putInt("unifyTab", v).apply() }
+    var unifyFilter: String
+        get() = sp.getString("unifyFilter", "") ?: ""
+        set(v) { sp.edit().putString("unifyFilter", v).apply() }
+    fun unifyKey(tab: Int): String? = sp.getString("unifyKey$tab", null)
+    fun setUnifyKey(tab: Int, key: String) { sp.edit().putString("unifyKey$tab", key).apply() }
+
     /** Animação da virada de página no leitor: 0 sem, 1 deslizar, 2 piscar. */
     var pageAnim: Int
         get() = sp.getInt("pageAnim", 1)
@@ -315,6 +328,8 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
             // Usados pelo teste automático: fixar pastas no Início e abrir uma pasta direto.
             activity.intent?.getStringExtra("fixar")?.split('|')?.forEach { if (it !in st.pinned) st.togglePin(it) }
             activity.intent?.getStringExtra("pasta")?.let { st.navigate(File(it)) }
+            // O Android fechou o app com "Unificar cópias" aberto: volta para lá.
+            if (prefs.unifyOpen && activity.intent?.getStringExtra("pasta") == null) st.openDup()
         }
     }
     val lib = remember {
