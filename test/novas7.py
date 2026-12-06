@@ -184,22 +184,31 @@ check("voltar ao app: a lista aparece na hora (não procura do zero)",
       str([v for v in t if "Procurando" in v or v.startswith("Decididas")][:3]))
 time.sleep(4)
 
-# o Android fecha o app em segundo plano (falta de memória): simula matando o processo
+def after_restart(label):
+    t = texts()
+    check(f"[{label}] reabre direto em Unificar cópias", any(v == "Unificar cópias" for v in t), str(t[:6]))
+    check(f"[{label}] decisão continua guardada", any(v.startswith("Decididas (1)") for v in t))
+    check(f"[{label}] continua na aba Decididas", chip_checked("Decididas ("))
+    logs = unify_logs()
+    for l in logs:
+        print("   |", l)
+    check(f"[{label}] conteúdo não é comparado de novo", any(" 0 comparação(ões) nova(s)" in l for l in logs), logs[-1] if logs else "")
+
+
+# 1) app fechado à força (sem aviso ao app), aberto de novo pelo ícone
+adb("logcat", "-c")
+sh(f"am force-stop {PKG}")
+sh(f"am start -n {PKG}/.MainActivity"); time.sleep(10)
+after_restart("fechado à força")
+
+# 2) o Android fecha o app em segundo plano por falta de memória (processo morto, tarefa continua)
 sh("input keyevent 3"); time.sleep(3)
 sh(f"am kill {PKG}"); time.sleep(1)
-if sh(f"pidof {PKG}").strip():
-    sh(f"am force-stop {PKG}")
-check("app fechado pelo sistema", not sh(f"pidof {PKG}").strip())
+killed = not sh(f"pidof {PKG}").strip()
+check("app fechado pelo sistema", killed)
 adb("logcat", "-c")
 sh(f"am start -n {PKG}/.MainActivity"); time.sleep(10)
-t = texts()
-check("reabre direto em Unificar cópias", any(v == "Unificar cópias" for v in t), str(t[:6]))
-check("decisão continua guardada", any(v.startswith("Decididas (1)") for v in t))
-check("continua na aba Decididas", chip_checked("Decididas ("))
-logs = unify_logs()
-for l in logs:
-    print("   |", l)
-check("conteúdo não é comparado de novo (comparações guardadas)", any(" 0 comparação(ões) nova(s)" in l for l in logs), logs[-1] if logs else "")
+after_restart("fechado pelo sistema")
 
 # saindo pela seta/Voltar, a próxima abertura volta ao Início
 sh("input keyevent 4"); time.sleep(2)
