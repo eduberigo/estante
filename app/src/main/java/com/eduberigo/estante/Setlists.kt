@@ -375,7 +375,11 @@ fun SetlistItemDialog(
 
 @Composable
 fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    var text by remember { mutableStateOf(initial) }
+    // Nome atual já selecionado: digitar substitui; tocar no campo permite editar só um pedaço.
+    var field by remember {
+        mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(0, initial.length)))
+    }
+    val text = field.text
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
@@ -383,8 +387,8 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm:
         title = { Text(title) },
         text = {
             OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
+                value = field,
+                onValueChange = { field = it },
                 singleLine = true,
                 placeholder = { Text("Ex.: Casamento Ana e Pedro") },
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
