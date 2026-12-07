@@ -125,7 +125,7 @@ time.sleep(8)
 tap("Ver em lista")
 # 4 estrelas na cópia de Boas
 r = dump()
-row = node_find(r, lambda x: x.get("clickable") == "true" and any((c.get("text") or "").startswith("Perfect") for c in x.iter("node")))
+row = node_find(r, lambda x: x.get("clickable") == "true" and any((c.get("text") or "") == "Perfect - Ed Sheeran - X - pop - G - 95" for c in x.iter("node")))
 star = node_find(row, lambda x: x.get("content-desc") == "4 estrelas") if row is not None else None
 if star is not None:
     b = [int(v) for v in re.findall(r"\d+", star.get("bounds"))]
@@ -151,7 +151,7 @@ sh(f'am start -n {PKG}/.MainActivity --es pasta "{C}"')
 time.sleep(5)
 tap("Ver em lista")
 r = dump()
-row = node_find(r, lambda x: x.get("clickable") == "true" and any((c.get("text") or "").startswith("Perfect") for c in x.iter("node")))
+row = node_find(r, lambda x: x.get("clickable") == "true" and any((c.get("text") or "") == "Perfect - Ed Sheeran - X - pop - G - 95" for c in x.iter("node")))
 full = sum(1 for c in row.iter("node") if (c.get("text") or "") == "★") if row is not None else -1
 if full != 4:
     print("   linha da Perfect:", [(c.get("text") or c.get("content-desc") or "") for c in row.iter("node")] if row is not None else None)
