@@ -339,7 +339,9 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
             val n = activity.intent?.getIntExtra("setlistsTeste", 0) ?: 0
             for (i in 1..n) if (l.setlists.none { it.name == "Teste $i" }) l.create("Teste $i")
             // Teste automático: setlist "Nome|caminho1|caminho2…".
-            activity.intent?.getStringExtra("setlistCom")?.split('|')?.let { parts ->
+            // Vários setlists separados por "§".
+            activity.intent?.getStringExtra("setlistCom")?.split('§')?.forEach { one ->
+                val parts = one.split('|')
                 if (parts.size > 1 && l.setlists.none { it.name == parts[0] }) l.create(parts[0], parts.drop(1))
             }
         }

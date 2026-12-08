@@ -1,6 +1,7 @@
 package com.eduberigo.estante
 
 import android.widget.Toast
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,60 +46,68 @@ sealed class SetDialog {
     data class RenameItem(val id: String, val index: Int) : SetDialog()
 }
 
-/** Barra de cima enquanto setlists estão selecionados no Início. */
+/** Barra de cima com título e, embaixo, os botões numa faixa que rola (cabe no celular). */
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelBarLayout(title: String, onClose: () -> Unit, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    Column {
+        TopAppBar(
+            navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Clear, "Sair da seleção") } },
+            title = { Text(title, maxLines = 1) },
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = actions,
+        )
+        HorizontalDivider()
+    }
+}
+
+/** Barra de cima enquanto setlists estão selecionados no Início. */
 @Composable
 fun SetlistSelBar(state: ExplorerState, lib: Library) {
     val ctx = LocalContext.current
     val ids = lib.setlists.map { it.id }.filter { it in state.setSel }
-    TopAppBar(
-        navigationIcon = { IconButton(onClick = { state.setSel = emptySet() }) { Icon(Icons.Filled.Clear, "Sair da seleção") } },
-        title = { Text("${ids.size} setlist${if (ids.size == 1) "" else "s"}", maxLines = 1) },
-        actions = {
-            TextButton(onClick = {
-                state.setSel = if (ids.size == lib.setlists.size) emptySet() else lib.setlists.map { it.id }.toSet()
-            }) { Text("Todos") }
-            TextButton(onClick = { state.setDialog = SetDialog.Folder(ids) }) { Text("Pasta") }
-            if (ids.size >= 2) TextButton(onClick = { state.setDialog = SetDialog.Merge(ids) }) { Text("Juntar") }
-            TextButton(onClick = {
-                val made = lib.duplicate(ids)
-                state.setSel = emptySet()
-                Toast.makeText(ctx, if (made.size == 1) "Cópia criada: \"${made[0].name}\"" else "${made.size} cópias criadas", Toast.LENGTH_SHORT).show()
-            }) { Text("Copiar") }
-            if (ids.size == 1) TextButton(onClick = { state.setDialog = SetDialog.Rename(ids[0]) }) { Text("Renomear") }
-            TextButton(onClick = { state.setDialog = SetDialog.Delete(ids) }) {
-                Text("Excluir", color = MaterialTheme.colorScheme.error)
-            }
-        },
-    )
+    SelBarLayout("${ids.size} setlist${if (ids.size == 1) "" else "s"}", onClose = { state.setSel = emptySet() }) {
+        TextButton(onClick = {
+            state.setSel = if (ids.size == lib.setlists.size) emptySet() else lib.setlists.map { it.id }.toSet()
+        }) { Text("Todos") }
+        TextButton(onClick = { state.setDialog = SetDialog.Folder(ids) }) { Text("Pasta") }
+        if (ids.size >= 2) TextButton(onClick = { state.setDialog = SetDialog.Merge(ids) }) { Text("Juntar") }
+        TextButton(onClick = {
+            val made = lib.duplicate(ids)
+            state.setSel = emptySet()
+            Toast.makeText(ctx, if (made.size == 1) "Cópia criada: \"${made[0].name}\"" else "${made.size} cópias criadas", Toast.LENGTH_SHORT).show()
+        }) { Text("Copiar") }
+        if (ids.size == 1) TextButton(onClick = { state.setDialog = SetDialog.Rename(ids[0]) }) { Text("Renomear") }
+        TextButton(onClick = { state.setDialog = SetDialog.Delete(ids) }) {
+            Text("Excluir", color = MaterialTheme.colorScheme.error)
+        }
+    }
 }
 
 /** Barra de cima enquanto músicas de um setlist estão selecionadas. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ItemSelBar(state: ExplorerState, lib: Library, setlistId: String, onOptions: (Int) -> Unit) {
     val s = lib.get(setlistId)
     val sel = state.itemSel.filter { s != null && it in s.items.indices }.sorted()
-    TopAppBar(
-        navigationIcon = { IconButton(onClick = { state.itemSel = emptySet() }) { Icon(Icons.Filled.Clear, "Sair da seleção") } },
-        title = { Text("${sel.size} música${if (sel.size == 1) "" else "s"}", maxLines = 1) },
-        actions = {
-            if (s != null) {
-                TextButton(onClick = {
-                    state.itemSel = if (sel.size == s.items.size) emptySet() else s.items.indices.toSet()
-                }) { Text("Todas") }
-                TextButton(onClick = { state.setDialog = SetDialog.Send(setlistId, sel, move = false) }) { Text("Copiar para…") }
-                TextButton(onClick = { state.setDialog = SetDialog.Send(setlistId, sel, move = true) }) { Text("Mover para…") }
-                if (sel.size == 1) {
-                    TextButton(onClick = { state.setDialog = SetDialog.RenameItem(setlistId, sel[0]) }) { Text("Renomear") }
-                    TextButton(onClick = { onOptions(sel[0]) }) { Text("Mais…") }
-                }
-                TextButton(onClick = { state.setDialog = SetDialog.Remove(setlistId, sel.toSet()) }) {
-                    Text("Remover", color = MaterialTheme.colorScheme.error)
-                }
+    SelBarLayout("${sel.size} música${if (sel.size == 1) "" else "s"}", onClose = { state.itemSel = emptySet() }) {
+        if (s != null) {
+            TextButton(onClick = {
+                state.itemSel = if (sel.size == s.items.size) emptySet() else s.items.indices.toSet()
+            }) { Text("Todas") }
+            TextButton(onClick = { state.setDialog = SetDialog.Send(setlistId, sel, move = false) }) { Text("Copiar para…") }
+            TextButton(onClick = { state.setDialog = SetDialog.Send(setlistId, sel, move = true) }) { Text("Mover para…") }
+            if (sel.size == 1) {
+                TextButton(onClick = { state.setDialog = SetDialog.RenameItem(setlistId, sel[0]) }) { Text("Renomear") }
+                TextButton(onClick = { onOptions(sel[0]) }) { Text("Mais…") }
             }
-        },
-    )
+            TextButton(onClick = { state.setDialog = SetDialog.Remove(setlistId, sel.toSet()) }) {
+                Text("Remover", color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
 }
 
 /** As janelas das barras acima. */
