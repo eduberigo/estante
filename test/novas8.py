@@ -201,6 +201,23 @@ def detail_of(name):
     return ""
 
 
+def find_scroll(text, exact=True, tries=8):
+    """Procura um item numa janela com rolagem (rola para cima/baixo no meio da tela)."""
+    for i in range(tries):
+        if node(dump(), text, exact) is not None:
+            return True
+        y1, y2 = (H * 2 // 3, H // 3) if i < tries // 2 + 1 else (H // 3, H * 2 // 3)
+        sh(f"input swipe {W // 2} {y1} {W // 2} {y2} 350"); time.sleep(1.0)
+    return node(dump(), text, exact) is not None
+
+
+def tap_scroll(text, exact=True, wait=2.0):
+    if find_scroll(text, exact):
+        return tap(text, exact, wait)
+    print(f"   (não achei '{text}' rolando)")
+    return False
+
+
 def home():
     tap("Início", exact=True, wait=2)     # botão da casinha (ou o título, se já estiver no Início)
     scroll_top()
@@ -209,7 +226,7 @@ def home():
 print("==== NOVAS 8")
 sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{C}" '
-   f'--es setlistCom "Set A|{P}|{G}§Set B|{P}§Set C|{G}"')
+   f'--es setlistCom "Set A|{P}|{G}§Set B|{P}§Set C|{G}" --ei setlistsTeste 14')   # muitos setlists: as janelas precisam rolar
 time.sleep(7)
 scroll_top()
 scroll_to("Set A")
@@ -219,6 +236,7 @@ long_tap("Set A", exact=True, wait=1.5)
 check("segurar um setlist: começa a seleção", bar_title() == "1 setlist", bar_title())
 ck, bx = checked_boxes()
 check("caixinhas aparecem nos setlists", bx >= 2 and ck == 1, f"{ck}/{bx}")
+find_scroll("Set B")
 tap("Set B", exact=True, wait=1.2)
 check("tocar marca outro", bar_title() == "2 setlists", bar_title())
 tap("Juntar", exact=True, wait=2)
@@ -227,6 +245,7 @@ tap("Juntar", exact=True, wait=2)
 scroll_to("Set A + Set B")
 check("juntou sem repetir (Perfect 1×, Garota 1×)", detail_of("Set A + Set B") == "2 músicas", detail_of("Set A + Set B"))
 
+scroll_to("Set C")
 long_tap("Set C", exact=True, wait=1.5)
 tap("Copiar", exact=True, wait=2)
 scroll_to("Set C (cópia)")
@@ -263,12 +282,12 @@ ck, bx = checked_boxes()
 check("caixinhas nas músicas do setlist", ck == 1 and bx >= 2, f"{ck}/{bx}")
 tap("Copiar para…", wait=2)
 t = texts()
-check("Copiar para: mostra pastas e setlists", any(v == "Setlists" for v in t) and any(v == "Show" for v in t) and any(v == "Set C2" for v in t)
-      and not any(v == "Set A" for v in t), str(t[:12]))
-tap("Set C2", exact=True, wait=2)
+check("Copiar para: mostra pastas e setlists", any(v == "Setlists" for v in t) and any(v == "Show" for v in t), str(t[:12]))
+check("Copiar para: o setlist de origem não aparece", not find_scroll("Set A", tries=4))
+tap_scroll("Set C2")
 long_tap("Garota", wait=1.5)
 tap("Copiar para…", wait=2)
-tap("Set C2", exact=True, wait=2)
+tap_scroll("Set C2")
 t = texts()
 check("repetida: pergunta antes", any(v.startswith('Já está em "Set C2"') for v in t), str(t[:5]))
 check("toda repetida: sem 'Só as que faltam'", not any(v.startswith("Só as que faltam") for v in t) and any(v == "Adicionar todas mesmo assim" for v in t))
@@ -294,7 +313,7 @@ tap("Movidas", exact=True, wait=3)
 long_tap("Perfect", wait=1.2)
 tap("Garota", wait=1.2)
 tap("Mover para…", wait=2)
-tap("Set B", exact=True, wait=2)
+tap_scroll("Set B")
 t = texts()
 check("parte repetida: oferece 'Só as que faltam (1)'", any(v == "Só as que faltam (1)" for v in t), str(t[:6]))
 tap("Só as que faltam (1)", exact=True, wait=2.5)
