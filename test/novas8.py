@@ -176,7 +176,9 @@ def index_logs():
 
 
 def bar_title():
-    return next((v for v in texts() if re.fullmatch(r"\d+ (setlists?|músicas?)", v)), "")
+    t = texts()
+    return next((v for v in t if re.fullmatch(r"\d+ setlists?", v)), None) or \
+        next((v for v in t if re.fullmatch(r"\d+ músicas?", v)), "")
 
 
 def checked_boxes():
@@ -200,10 +202,7 @@ def detail_of(name):
 
 
 def home():
-    for _ in range(4):
-        if any(v == "Início" for v in texts()):
-            break
-        sh("input keyevent 4"); time.sleep(1.2)
+    tap("Início", exact=True, wait=2)     # botão da casinha (ou o título, se já estiver no Início)
     scroll_top()
 
 
@@ -350,9 +349,12 @@ r = dump()
 row_ok = False
 if r is not None:
     for n in r.iter("node"):
+        if n.get("clickable") != "true":
+            continue
         kids = [(c.get("text") or "") for c in n.iter("node")]
-        if any(k.startswith("Nunca Tocada") for k in kids) and len(kids) < 20:
+        if any(k.startswith("Nunca Tocada") for k in kids):
             row_ok = "✓ hoje" not in kids
+            print("   bloco do arquivo não tocado:", [k for k in kids if k])
             break
 check("arquivo não tocado hoje fica sem marca", row_ok)
 sh(f'rm -f "{C}/Nunca Tocada - Teste.pdf"')
