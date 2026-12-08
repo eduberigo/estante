@@ -19,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -68,6 +69,12 @@ fun SetlistContent(
     var ordering by remember { mutableStateOf(false) }
     var folderPick by remember { mutableStateOf(false) }
 
+    // Seleção de músicas vale só para este setlist.
+    androidx.compose.runtime.DisposableEffect(id) {
+        state.itemSel = emptySet()
+        onDispose { state.itemSel = emptySet() }
+    }
+
     val entries by produceState(emptyList<Entry>(), paths) {
         value = withContext(Dispatchers.IO) {
             paths.map { p ->
@@ -104,7 +111,7 @@ fun SetlistContent(
         }
         Text(
             when {
-                manual != null -> "${paths.size} músicas • segure o dedo numa música para mover, renomear ou remover"
+                manual != null -> "${paths.size} músicas • segure o dedo numa música para selecionar (copiar ou mover para outro setlist, renomear, remover)"
                 id == "auto:top" -> "Automático: as mais tocadas, da mais para a menos tocada"
                 else -> "Automático: mais tocadas deste artista (artista estimado pelo nome do arquivo)"
             },
@@ -152,7 +159,8 @@ fun SetlistContent(
                     if (state.viewMode == 0) {
                         GridItem(
                             e = e,
-                            selected = state.isSel(e.path),
+                            selected = state.isSel(e.path) || i in state.itemSel,
+                            checked = if (state.itemSel.isNotEmpty()) i in state.itemSel else null,
                             fav = state.isFav(e.path),
                             subtitle = if (e.file.exists() || manual == null) "${i + 1}." else "${i + 1}. toque para substituir",
                             dim = !e.file.exists(),
@@ -165,9 +173,10 @@ fun SetlistContent(
                         ListItemRow(
                             e,
                             if (e.file.exists()) "${i + 1}. ${state.shortFolder(e.file)}" else "${i + 1}. ⚠ não encontrado — toque para substituir",
-                            state.isSel(e.path), state.isFav(e.path),
+                            state.isSel(e.path) || i in state.itemSel, state.isFav(e.path),
                             { onClickItem(entries, i) }, { onLongItem(entries, i) }, state.thumbSize,
                             title = label,
+                            checked = if (state.itemSel.isNotEmpty()) i in state.itemSel else null,
                         )
                     }
                 }
@@ -185,9 +194,10 @@ fun SetlistContent(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.weight(1f)) {
                             ListItemRow(
-                                e, sub, state.isSel(e.path), state.isFav(e.path),
+                                e, sub, state.isSel(e.path) || i in state.itemSel, state.isFav(e.path),
                                 { onClickItem(entries, i) }, { onLongItem(entries, i) }, state.thumbSize,
                                 title = labels.getOrNull(i) ?: e.title,
+                                checked = if (state.itemSel.isNotEmpty()) i in state.itemSel else null,
                             )
                         }
                         if (ordering && manual != null) {
@@ -239,80 +249,183 @@ fun SetlistContent(
 /** Escolher em qual setlist colocar a música (ou criar um novo). */
 @Composable
 fun AddToSetlistDialog(lib: Library, paths: List<String>, onDismiss: () -> Unit) {
-    val many = paths.size > 1
-    val what = if (many) "${paths.size} músicas adicionadas" else "Adicionada"
+    SetlistPicker(lib, paths.map { SetItem(it) }, onDismiss = onDismiss)
+}
+
+/**
+ * "Adicionar a setlist" como um navegador de arquivos: pastas de setlists e setlists, como no Início.
+ * Toque numa pasta para entrar; "‹" volta. Toque num setlist para pôr as músicas nele.
+ * Se alguma já estiver lá, pergunta se adiciona mesmo assim ou só as que faltam.
+ * [excludeId] = setlist de origem (não aparece). [onAdded] recebe o setlist de destino.
+ */
+@Composable
+fun SetlistPicker(
+    lib: Library,
+    items: List<SetItem>,
+    title: String = "Adicionar a setlist",
+    excludeId: String? = null,
+    onAdded: ((Setlist) -> Unit)? = null,
+    onDismiss: () -> Unit,
+) {
     val ctx = LocalContext.current
+    val many = items.size > 1
+    var folder by remember { mutableStateOf<String?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var creatingFolder by remember { mutableStateOf(false) }
+    var dupAsk by remember { mutableStateOf<Setlist?>(null) }
+
+    fun finish(target: Setlist, list: List<SetItem>) {
+        lib.addItems(target.id, list)
+        val n = list.size
+        Toast.makeText(
+            ctx,
+            when (n) {
+                0 -> "Nada novo: todas já estavam em \"${target.name}\""
+                1 -> "1 música em \"${target.name}\""
+                else -> "$n músicas em \"${target.name}\""
+            },
+            Toast.LENGTH_SHORT,
+        ).show()
+        onAdded?.invoke(lib.get(target.id) ?: target)
+        onDismiss()
+    }
+
+    fun choose(target: Setlist) {
+        val have = target.items.map { it.path }.toHashSet()
+        if (items.any { it.path in have }) dupAsk = target else finish(target, items)
+    }
+
     if (creating) {
-        NameDialog("Novo setlist", "", onDismiss = { creating = false }) { name ->
-            val s = lib.create(name, paths)
-            Toast.makeText(ctx, "$what a \"${s.name}\"", Toast.LENGTH_SHORT).show()
-            onDismiss()
+        NameDialog(if (folder != null) "Novo setlist em \"$folder\"" else "Novo setlist", "", onDismiss = { creating = false }) { name ->
+            val s = lib.createWith(name, emptyList())
+            if (folder != null) lib.moveToFolder(listOf(s.id), folder)
+            creating = false
+            finish(lib.get(s.id) ?: s, items)
         }
         return
     }
+    if (creatingFolder) {
+        NameDialog("Nova pasta de setlists", "", onDismiss = { creatingFolder = false }) { name ->
+            creatingFolder = false
+            lib.createFolder(name)?.let { folder = it }
+        }
+        return
+    }
+    dupAsk?.let { target ->
+        val have = target.items.map { it.path }.toHashSet()
+        val dups = items.filter { it.path in have }
+        val fresh = items.filter { it.path !in have }
+        AlertDialog(
+            onDismissRequest = { dupAsk = null },
+            title = { Text(if (dups.size == 1) "Já está em \"${target.name}\"" else "${dups.size} já estão em \"${target.name}\"") },
+            text = {
+                val sc = rememberScrollState()
+                Column(Modifier.heightIn(max = 260.dp).verticalScroll(sc)) {
+                    dups.take(12).forEach { Text("• " + it.label(), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    if (dups.size > 12) Text("… e mais ${dups.size - 12}", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        if (fresh.isEmpty()) "Adicionar de novo vai repetir no setlist." else "${fresh.size} ainda não estão lá.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (fresh.isNotEmpty()) {
+                        TextButton(onClick = { dupAsk = null; finish(target, fresh) }) { Text("Só as que faltam (${fresh.size})") }
+                    }
+                    TextButton(onClick = { dupAsk = null; finish(target, items) }) { Text("Adicionar todas mesmo assim") }
+                    TextButton(onClick = { dupAsk = null }) { Text("Cancelar") }
+                }
+            },
+        )
+        return
+    }
+
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 8.dp).fillMaxWidth()) {
+                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                 Text(
-                    "Adicionar a setlist",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                )
-                Text(
-                    if (many) "${paths.size} músicas selecionadas" else File(paths.firstOrNull() ?: "").nameWithoutExtension,
+                    if (many) "${items.size} músicas selecionadas" else items.firstOrNull()?.label() ?: "",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 4.dp),
                 )
+                // Caminho, como num explorador de arquivos: Setlists › Pasta
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (folder != null) {
+                        IconButton(onClick = { folder = null }) {
+                            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, "Voltar para Setlists")
+                        }
+                    }
+                    Text(
+                        if (folder == null) "Setlists" else "Setlists › $folder",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = if (folder == null) 12.dp else 0.dp),
+                    )
+                }
                 HorizontalDivider()
-                ActionRow("+ Novo setlist…") { creating = true }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                    TextButton(onClick = { creating = true }) { Text(if (folder == null) "+ Novo setlist" else "+ Novo setlist aqui") }
+                    if (folder == null) TextButton(onClick = { creatingFolder = true }) { Text("+ Pasta") }
+                }
                 val listScroll = rememberScrollState()
-                // Barra discreta à direita: mostra que há mais setlists para baixo.
-                Column(Modifier.heightIn(max = 420.dp).scrollBar(listScroll).verticalScroll(listScroll)) {
-                    val groups = lib.folders().map { f -> f to lib.setlists.filter { it.folder == f } }.filter { it.second.isNotEmpty() } +
-                        listOf<Pair<String?, List<Setlist>>>(null to lib.setlists.filter { it.folder == null })
-                    groups.forEach { (f, list) ->
-                    if (f != null || groups.size > 1) {
+                // Barra discreta à direita: mostra que há mais para baixo.
+                Column(Modifier.heightIn(max = 440.dp).scrollBar(listScroll).verticalScroll(listScroll)) {
+                    if (folder == null) {
+                        lib.folders().forEach { f ->
+                            val n = lib.setlists.count { it.folder == f && it.id != excludeId }
+                            PickerRow(R.drawable.ic_folder, f, "$n setlist${if (n == 1) "" else "s"} ›") { folder = f }
+                        }
+                    }
+                    val list = lib.setlists.filter { it.folder == folder && it.id != excludeId }
+                    if (list.isEmpty() && (folder != null || lib.folders().isEmpty())) {
                         Text(
-                            f ?: "Sem pasta",
+                            if (folder != null) "Pasta vazia. Use \"+ Novo setlist aqui\"." else "Nenhum setlist ainda.",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 2.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(20.dp),
                         )
                     }
                     list.forEach { s ->
-                        val has = !many && s.items.any { it.path == paths.firstOrNull() }
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    paths.forEach { lib.add(s.id, it) }
-                                    Toast.makeText(ctx, "$what a \"${s.name}\"", Toast.LENGTH_SHORT).show()
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(painterResource(R.drawable.ic_setlist), null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                s.name,
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.padding(start = 12.dp).weight(1f),
-                            )
-                            Text(
-                                if (has) "já está • ${s.items.size}" else "${s.items.size}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        val have = s.items.map { it.path }.toHashSet()
+                        val dup = items.count { it.path in have }
+                        val detail = "${s.items.size}" + when {
+                            dup == 0 -> ""
+                            !many -> " • já está"
+                            else -> " • $dup já estão"
                         }
+                        PickerRow(R.drawable.ic_setlist, s.name, detail) { choose(s) }
                     }
-                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Cancelar") }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PickerRow(icon: Int, name: String, detail: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
+        Text(name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 12.dp).weight(1f))
+        Text(detail, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

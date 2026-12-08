@@ -153,6 +153,59 @@ class Library(ctx: Context) {
 
     fun add(id: String, path: String) = update(id) { it.copy(items = it.items + SetItem(path)) }
 
+    /** Várias de uma vez (grava uma vez só). Mantém o nome dado no setlist de origem, se houver. */
+    fun addItems(id: String, items: List<SetItem>) {
+        if (items.isEmpty()) return
+        update(id) { it.copy(items = it.items + items) }
+    }
+
+    /** Remove várias posições do setlist (as posições são do setlist como está agora). */
+    fun removeIndices(id: String, indices: Set<Int>) {
+        if (indices.isEmpty()) return
+        update(id) { s -> s.copy(items = s.items.filterIndexed { i, _ -> i !in indices }) }
+    }
+
+    /** Cria uma cópia de cada setlist, na mesma pasta: "Nome (cópia)". */
+    fun duplicate(ids: Collection<String>): List<Setlist> {
+        val made = setlists.filter { it.id in ids }.map { s ->
+            var n = "${s.name} (cópia)"
+            var k = 2
+            while (setlists.any { it.name == n }) n = "${s.name} (cópia ${k++})"
+            Setlist(UUID.randomUUID().toString(), n, s.items, s.folder)
+        }
+        setlists = setlists + made
+        saveSetlists()
+        return made
+    }
+
+    fun deleteMany(ids: Collection<String>) {
+        setlists = setlists.filter { it.id !in ids }
+        saveSetlists()
+    }
+
+    /**
+     * Junta setlists, na ordem em que aparecem. [into] = id de um deles (recebe os outros) ou null = setlist novo
+     * chamado [newName]. [noRepeat]: a mesma partitura entra uma vez só. [deleteOthers]: apaga os que foram juntados.
+     */
+    fun merge(ids: List<String>, into: String?, newName: String, noRepeat: Boolean, deleteOthers: Boolean): Setlist? {
+        val src = ids.mapNotNull { get(it) }
+        if (src.isEmpty()) return null
+        val ordered = if (into != null) src.sortedBy { if (it.id == into) 0 else 1 } else src
+        val seen = HashSet<String>()
+        val items = ordered.flatMap { it.items }.filter { !noRepeat || seen.add(it.path) }
+        val target = if (into != null && get(into) != null) {
+            update(into) { it.copy(items = items) }
+            get(into)!!
+        } else {
+            Setlist(UUID.randomUUID().toString(), newName.trim().ifEmpty { "Setlist juntado" }, items, src.first().folder).also {
+                setlists = setlists + it
+                saveSetlists()
+            }
+        }
+        if (deleteOthers) deleteMany(src.map { it.id }.filter { it != target.id })
+        return target
+    }
+
     fun renameItem(id: String, index: Int, name: String?) = update(id) {
         if (index !in it.items.indices) {
             it

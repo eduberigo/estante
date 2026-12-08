@@ -162,6 +162,8 @@ internal fun HomeContent(
     var newFolder by remember { mutableStateOf(false) }
     var folderMenu by remember { mutableStateOf<String?>(null) }
     var moveSetlist by remember { mutableStateOf<Setlist?>(null) }
+    // A seleção de setlists vale só no Início.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.setSel = emptySet() } }
     val autos = remember(lib.history) { lib.autoSetlists() }
     val recents = remember(lib.opened) { recentFiles(lib, 8) }
     // Quantas músicas diferentes já foram abertas (a tela Recentes mostra todas).
@@ -187,19 +189,26 @@ internal fun HomeContent(
                     icon = if (e.kind == Kind.DIR) R.drawable.ic_folder else R.drawable.ic_file,
                     title = e.title, detail = detail, dim = !e.file.exists(),
                     selected = state.isSel(e.path), onClick = { onClick(e) }, onLong = { onLong(e) },
+                    today = e.kind != Kind.DIR && Played.key(e.path) in LocalPlayedToday.current,
                 )
             }
         }
     }
-    fun LazyGridScope.iconTile(key: String, icon: Int, title: String, detail: String?, onLongTap: (() -> Unit)? = null, onTap: () -> Unit) {
+    fun LazyGridScope.iconTile(
+        key: String, icon: Int, title: String, detail: String?,
+        onLongTap: (() -> Unit)? = null, checked: Boolean? = null, onTap: () -> Unit,
+    ) {
         item(key = key) {
             if (view == 0) {
                 GridItem(
-                    e = Entry(File(key), Kind.OTHER, 0L, 0L), label = title, selected = false, fav = false,
-                    subtitle = detail, dim = false, onClick = onTap, onLong = onLongTap ?: onTap, icon = icon,
+                    e = Entry(File(key), Kind.OTHER, 0L, 0L), label = title, selected = checked == true, fav = false,
+                    subtitle = detail, dim = false, onClick = onTap, onLong = onLongTap ?: onTap, icon = icon, checked = checked,
                 )
             } else {
-                HomeRow(icon = icon, title = title, detail = detail, dim = false, selected = false, onClick = onTap, onLong = onLongTap ?: onTap)
+                HomeRow(
+                    icon = icon, title = title, detail = detail, dim = false, selected = checked == true,
+                    onClick = onTap, onLong = onLongTap ?: onTap, checked = checked,
+                )
             }
         }
     }
@@ -241,12 +250,22 @@ internal fun HomeContent(
                     if (lib.setlists.isEmpty() && folders.isEmpty()) {
                         full("e-sets") { HintText("Nenhum setlist ainda. Toque em \"+ Novo\". Para organizar, crie pastas em \"+ Pasta\".") }
                     }
+                    // Setlists funcionam como arquivos: segurar o dedo começa a seleção (caixinhas);
+                    // com a seleção ativa, tocar marca/desmarca. Ações na barra de cima.
+                    val selecting = state.setSel.isNotEmpty()
                     fun setTile(sl: Setlist) {
                         iconTile(
                             "s:" + sl.id, R.drawable.ic_setlist, sl.name,
                             "${sl.items.size} ${if (sl.items.size == 1) "música" else "músicas"}",
-                            onLongTap = { moveSetlist = sl },
-                        ) { onOpenSetlist(sl.id) }
+                            onLongTap = { state.setSel = state.setSel + sl.id },
+                            checked = if (selecting) sl.id in state.setSel else null,
+                        ) {
+                            if (selecting) {
+                                state.setSel = if (sl.id in state.setSel) state.setSel - sl.id else state.setSel + sl.id
+                            } else {
+                                onOpenSetlist(sl.id)
+                            }
+                        }
                     }
                     // Pastas de setlists: cada uma recolhe/abre; segurar (ou ⋮) para renomear/apagar.
                     folders.forEach { f ->
@@ -257,7 +276,7 @@ internal fun HomeContent(
                             SetlistFolderRow(f, inside.size, fc, onToggle = { state.toggleCollapsed(key) }, onMenu = { folderMenu = f })
                         }
                         if (!fc) {
-                            if (inside.isEmpty()) full("ef:$f") { HintText("Pasta vazia. Segure o dedo num setlist para pôr nesta pasta.") }
+                            if (inside.isEmpty()) full("ef:$f") { HintText("Pasta vazia. Segure o dedo num setlist e toque em \"Pasta\" para pôr aqui.") }
                             inside.forEach { setTile(it) }
                         }
                     }
@@ -488,18 +507,27 @@ private fun HomeRow(
     selected: Boolean,
     onClick: () -> Unit,
     onLong: () -> Unit,
+    checked: Boolean? = null,
+    today: Boolean = false,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 46.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+            .background(
+                when {
+                    selected -> MaterialTheme.colorScheme.secondaryContainer
+                    today -> TodayGreen.copy(alpha = 0.10f)
+                    else -> Color.Transparent
+                }
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLong)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .alpha(if (dim) 0.45f else 1f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (checked != null) androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = { onClick() })
         Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(12.dp))
         Text(
@@ -509,6 +537,7 @@ private fun HomeRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
+        if (today) TodayBadge(Modifier.padding(start = 8.dp))
         if (detail != null) {
             Text(
                 detail,

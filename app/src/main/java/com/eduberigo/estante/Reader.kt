@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -137,6 +138,8 @@ fun ReaderScreen(
     startAtEnd: Boolean,
     onNextSong: (() -> Unit)?,
     onPrevSong: ((atEnd: Boolean) -> Unit)?,
+    nextTitle: String? = null,
+    prevTitle: String? = null,
     onPlayed: (File, Int) -> Unit,
     lib: Library,
     autoCrop: Boolean,
@@ -336,15 +339,10 @@ fun ReaderScreen(
     val turn: (Int) -> Unit = remember(pager, count) {
         { delta ->
             val base = if (aim >= 0 && animJob?.isActive == true) aim else pager.currentPage
-            val raw = base + delta
-            when {
-                raw > count - 1 && nextSong != null -> nextSong?.invoke()
-                raw < 0 && prevSong != null -> prevSong?.invoke(true)
-                else -> {
-                    val target = raw.coerceIn(0, count - 1)
-                    if (target != base) animateTo(target, jump = false)
-                }
-            }
+            // O pedal e os toques nunca passam para outra música: param na primeira/última página
+            // (segurar o pedal leva até lá sem pular de música). A troca de música é sempre manual.
+            val target = (base + delta).coerceIn(0, count - 1)
+            if (target != base) animateTo(target, jump = false)
         }
     }
 
@@ -435,6 +433,16 @@ fun ReaderScreen(
 
         // Piscada da virada (desenhada por cima da página; não pega toques).
         Box(Modifier.fillMaxSize().drawBehind { if (flash.value > 0f) drawRect(Color.Black, alpha = flash.value) })
+
+        // Troca de música do setlist, só tocando: na última página aparece "Próxima", na primeira "Anterior".
+        if (!showBars && tool == null && !cropEdit) {
+            if (nextSong != null && pager.currentPage == count - 1) {
+                SongJump("Próxima: ${nextTitle ?: ""} ›", Modifier.align(Alignment.BottomEnd)) { nextSong?.invoke() }
+            }
+            if (prevSong != null && pager.currentPage == 0) {
+                SongJump("‹ Anterior: ${prevTitle ?: ""}", Modifier.align(Alignment.BottomStart)) { prevSong?.invoke(false) }
+            }
+        }
 
         // Atalhos para as âncoras (Intro, S, Coda…), discretos no canto de baixo.
         if (!showBars && tool == null && anchors.isNotEmpty()) {
@@ -1444,4 +1452,25 @@ internal fun EasySlider(
         drawLine(Color(0xFF8AB4F8), Offset(pad, y), Offset(pad + w * frac, y), strokeWidth = 4.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
         drawCircle(Color(0xFF8AB4F8), pad, Offset(pad + w * frac, y))
     }
+}
+
+
+/** Botão discreto para trocar de música no setlist (a troca nunca acontece sozinha pelo pedal). */
+@Composable
+private fun SongJump(text: String, modifier: Modifier, onClick: () -> Unit) {
+    Text(
+        text,
+        color = Color.White,
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(start = 10.dp, end = 10.dp, bottom = 56.dp)
+            .widthIn(max = 320.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    )
 }

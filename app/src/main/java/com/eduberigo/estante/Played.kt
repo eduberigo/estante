@@ -157,6 +157,22 @@ object Played {
         return songs(history, a, b).associate { it.key to it.count }
     }
 
+    /**
+     * Início da "noite de trabalho": 5 h da manhã. Um show que passa da meia-noite conta como o mesmo dia
+     * (o que foi tocado à 1 h ainda aparece como "hoje" até as 5 h).
+     */
+    fun nightStart(now: Long = System.currentTimeMillis()): Long {
+        val c = Calendar.getInstance().apply { timeInMillis = now }
+        val five = startOfDay(now) + 5 * 3_600_000L
+        return if (c.get(Calendar.HOUR_OF_DAY) < 5) five - DAY else five
+    }
+
+    /** Músicas (por nome, juntando as cópias) já tocadas hoje. */
+    fun today(history: List<Play>): Set<String> {
+        val from = nightStart()
+        return history.asSequence().filter { it.time >= from }.map { key(it.path) }.toHashSet()
+    }
+
     fun startOfDay(ms: Long): Long = Calendar.getInstance().apply {
         timeInMillis = ms; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
@@ -167,6 +183,26 @@ object Played {
 
 /** Marca nas listas: quantas vezes cada música (por nome) foi tocada no período escolhido. */
 val LocalPlayed = androidx.compose.runtime.staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
+
+/** Marca "tocada hoje" nas listas (por nome da música). */
+val LocalPlayedToday = androidx.compose.runtime.staticCompositionLocalOf<Set<String>> { emptySet() }
+
+/** Verde da marca "tocada hoje". */
+val TodayGreen = androidx.compose.ui.graphics.Color(0xFF2E7D32)
+
+/** Selo "✓ hoje" (verde). */
+@androidx.compose.runtime.Composable
+fun TodayBadge(modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier) {
+    Text(
+        "✓ hoje",
+        color = androidx.compose.ui.graphics.Color.White,
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        modifier = modifier
+            .background(TodayGreen, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    )
+}
 
 /** Tela "Tocadas": escolhe o período, mostra cada música com quantas vezes e quando, e as repetidas. */
 @OptIn(ExperimentalFoundationApi::class)

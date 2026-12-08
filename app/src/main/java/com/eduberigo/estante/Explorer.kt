@@ -94,6 +94,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -189,6 +190,11 @@ class ExplorerState(private val prefs: Prefs) {
 
     /** Seleção múltipla (caminhos). Vazia = modo normal. */
     var selection by mutableStateOf<Set<String>>(emptySet())
+
+    /** Setlists selecionados no Início (ids) e músicas selecionadas dentro do setlist aberto (posições). */
+    var setSel by mutableStateOf<Set<String>>(emptySet())
+    var itemSel by mutableStateOf<Set<Int>>(emptySet())
+    var setDialog by mutableStateOf<SetDialog?>(null)
 
     fun toggleSel(p: String) {
         selection = if (p in selection) selection - p else selection + p
@@ -727,8 +733,13 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             else -> state.dir.parentFile?.let { state.navigate(it) } ?: state.goHome()
         }
     }
-    BackHandler(enabled = state.searching || !state.atHome || state.selection.isNotEmpty() || state.clip != null) {
+    BackHandler(
+        enabled = state.searching || !state.atHome || state.selection.isNotEmpty() || state.clip != null ||
+            state.setSel.isNotEmpty() || state.itemSel.isNotEmpty(),
+    ) {
         when {
+            state.setSel.isNotEmpty() -> state.setSel = emptySet()
+            state.itemSel.isNotEmpty() -> state.itemSel = emptySet()
             state.selection.isNotEmpty() -> state.selection = emptySet()
             state.clip != null && state.atHome -> state.clip = null
             else -> goBack()
@@ -757,9 +768,12 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     }
 
     val playedCounts = remember(lib.history, Played.active, Played.periods) { Played.counts(lib.history) }
+    // Recalcula ao voltar ao app (reloadTick), para "hoje" virar no dia seguinte.
+    val playedToday = remember(lib.history, state.reloadTick) { Played.today(lib.history) }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalSelection provides state.selection.takeIf { it.isNotEmpty() },
         LocalPlayed provides playedCounts,
+        LocalPlayedToday provides playedToday,
     ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bigScreen = maxWidth >= 600.dp
@@ -804,7 +818,17 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         Scaffold(
             snackbarHost = { androidx.compose.material3.SnackbarHost(snack) },
             topBar = {
-                if (state.selection.isNotEmpty()) {
+                if (state.setSel.isNotEmpty() && state.atHome) {
+                    SetlistSelBar(state, lib)
+                } else if (state.itemSel.isNotEmpty() && state.openSetlist != null && lib.get(state.openSetlist!!) != null) {
+                    ItemSelBar(state, lib, state.openSetlist!!) { i ->
+                        val p = lib.get(state.openSetlist!!)?.items?.getOrNull(i)?.path
+                        if (p != null) {
+                            val f = File(p)
+                            setItem = (if (f.exists()) Fs.entry(f) else Entry(f, Fs.kindOf(f, false), 0L, 0L)) to i
+                        }
+                    }
+                } else if (state.selection.isNotEmpty()) {
                     SelectionTopBar(
                         state = state,
                         visible = state.visible,
@@ -1181,7 +1205,9 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                     id = state.openSetlist!!,
                                     onClickItem = { list, i ->
                                         val e = list[i]
-                                        if (previewOn && state.selected?.path != e.path && e.file.exists()) {
+                                        if (state.itemSel.isNotEmpty()) {
+                                            state.itemSel = if (i in state.itemSel) state.itemSel - i else state.itemSel + i
+                                        } else if (previewOn && state.selected?.path != e.path && e.file.exists()) {
                                             state.selected = e
                                         } else if (e.file.exists()) {
                                             val name = lib.get(state.openSetlist!!)?.name ?: "Setlist"
@@ -1200,7 +1226,8 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                     },
                                     onLongItem = { list, i ->
                                         val id = state.openSetlist!!
-                                        if (lib.get(id) != null) setItem = list[i] to i else actionsEntry = list[i]
+                                        // Segurar começa a seleção (caixinhas): copiar/mover para outro setlist, remover, renomear…
+                                        if (lib.get(id) != null) state.itemSel = state.itemSel + i else actionsEntry = list[i]
                                     },
                                     onPlay = { files, i ->
                                         val id = state.openSetlist!!
@@ -1387,6 +1414,8 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                 state.openSet(s.id)
             }
         }
+        SetlistSelectionDialogs(state, lib)
+
         setItem?.let { (e, i) ->
             SetlistItemDialog(
                 lib = lib,
@@ -2087,6 +2116,7 @@ internal fun GridItem(
     icon: Int? = null,
     pinnedMark: Boolean = false,
     thumbPx: Int = 320,
+    checked: Boolean? = null,
 ) {
     val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
     Column(
@@ -2139,7 +2169,18 @@ internal fun GridItem(
                         .padding(horizontal = 4.dp),
                 )
             }
-            if (sel != null && icon == null) {
+            if (icon == null && e.kind != Kind.DIR && Played.key(e.path) in LocalPlayedToday.current) {
+                TodayBadge(Modifier.align(Alignment.BottomEnd).padding(4.dp))
+            }
+            if (checked != null) {
+                androidx.compose.material3.Checkbox(
+                    checked = checked,
+                    onCheckedChange = { onClick() },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.8f), RoundedCornerShape(6.dp)),
+                )
+            } else if (sel != null && icon == null) {
                 androidx.compose.material3.Checkbox(
                     checked = e.path in sel,
                     onCheckedChange = { onClick() },
@@ -2180,18 +2221,27 @@ internal fun ListItemRow(
     size: Int = 1,
     title: String = e.title,
     highlight: List<String> = emptyList(),
+    checked: Boolean? = null,
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    val today = e.kind != Kind.DIR && Played.key(e.path) in LocalPlayedToday.current
+    val bg = when {
+        selected -> MaterialTheme.colorScheme.secondaryContainer
+        today -> TodayGreen.copy(alpha = 0.10f)
+        else -> Color.Transparent
+    }
     Row(
         Modifier
             .fillMaxWidth()
             .background(bg)
+            .then(if (today) Modifier.drawBehind { drawRect(TodayGreen, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height)) } else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLong)
             .padding(horizontal = 12.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val sel = LocalSelection.current
-        if (sel != null) {
+        if (checked != null) {
+            androidx.compose.material3.Checkbox(checked = checked, onCheckedChange = { onClick() })
+        } else if (sel != null) {
             androidx.compose.material3.Checkbox(checked = e.path in sel, onCheckedChange = { onClick() })
         }
         Box(
@@ -2223,6 +2273,7 @@ internal fun ListItemRow(
         // Coluna de classificação: toque numa estrela para dar a nota (tocar na mesma nota apaga).
         // Durante a seleção múltipla as estrelas só aparecem (o toque marca/desmarca o item).
         if (e.kind != Kind.DIR) {
+            if (today) TodayBadge(Modifier.padding(start = 6.dp))
             // Já tocada no período escolhido (cruzeiro / últimos dias)?
             LocalPlayed.current[Played.key(e.path)]?.let { n ->
                 Text(
@@ -2232,7 +2283,7 @@ internal fun ListItemRow(
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
-            ListStars(Ratings.of(e.path), enabled = sel == null) { n -> Ratings.set(listOf(e.path), n) }
+            ListStars(Ratings.of(e.path), enabled = sel == null && checked == null) { n -> Ratings.set(listOf(e.path), n) }
         }
         if (fav) {
             Icon(Icons.Filled.Star, "Favorito", Modifier.padding(start = 8.dp).size(20.dp), tint = FavColor)

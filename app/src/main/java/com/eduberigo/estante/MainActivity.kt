@@ -417,6 +417,8 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
                         startAtEnd = r.startAtEnd,
                         onNextSong = if (r.index < r.files.lastIndex) ({ reading = r.copy(index = r.index + 1, startAtEnd = false) }) else null,
                         onPrevSong = if (r.index > 0) ({ atEnd: Boolean -> reading = r.copy(index = r.index - 1, startAtEnd = atEnd) }) else null,
+                        nextTitle = r.files.getOrNull(r.index + 1)?.let { songTitle(it) },
+                        prevTitle = r.files.getOrNull(r.index - 1)?.let { songTitle(it) },
                         onPlayed = { f, secs -> lib.recordPlay(f.absolutePath, secs) },
                         lib = lib,
                         autoCrop = explorer.autoCrop,
@@ -482,3 +484,6 @@ object KeyLog {
         while (events.size > 60) events.removeAt(events.lastIndex)
     }
 }
+
+/** Título curto de uma partitura para botões: "Perfect - Ed Sheeran - …" → "Perfect". */
+fun songTitle(f: File): String = f.nameWithoutExtension.substringBefore(" - ").trim().ifEmpty { f.nameWithoutExtension }
