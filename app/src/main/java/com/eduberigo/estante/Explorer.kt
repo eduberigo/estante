@@ -2233,7 +2233,14 @@ internal fun ListItemRow(
         Modifier
             .fillMaxWidth()
             .background(bg)
-            .then(if (today) Modifier.drawBehind { drawRect(TodayGreen, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height)) } else Modifier)
+            .then(
+                if (today) {
+                    Modifier.drawBehind {
+                        val h = this.size.height
+                        drawRect(TodayGreen, size = androidx.compose.ui.geometry.Size(5.dp.toPx(), h))
+                    }
+                } else Modifier
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLong)
             .padding(horizontal = 12.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
