@@ -325,7 +325,7 @@ fun SetlistPicker(
                     dups.take(12).forEach { Text("• " + it.label(), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     if (dups.size > 12) Text("… e mais ${dups.size - 12}", style = MaterialTheme.typography.labelMedium)
                     Text(
-                        if (fresh.isEmpty()) "Adicionar de novo vai repetir no setlist." else "${fresh.size} ainda não estão lá.",
+                        if (fresh.isEmpty()) "Adicionar de novo vai repetir no setlist." else if (fresh.size == 1) "1 ainda não está lá." else "${fresh.size} ainda não estão lá.",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(top = 8.dp),
