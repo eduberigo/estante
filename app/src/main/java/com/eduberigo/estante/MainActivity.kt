@@ -45,7 +45,8 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
     /** Pedais de virar página (Bluetooth) chegam como teclas; o leitor se registra aqui. */
-    var keyHandler: ((keyCode: Int, down: Boolean) -> Boolean)? = null
+    /** repeat = tecla/pedal segurado (o Android repete o toque enquanto está apertado). */
+    var keyHandler: ((keyCode: Int, down: Boolean, repeat: Boolean) -> Boolean)? = null
 
     private val hasPermission = mutableStateOf(false)
 
@@ -144,7 +145,7 @@ class MainActivity : ComponentActivity() {
         val h = keyHandler
         if (h != null) {
             val down = event.action == KeyEvent.ACTION_DOWN
-            if (h(event.keyCode, down)) return true
+            if (h(event.keyCode, down, event.repeatCount > 0)) return true
         }
         return super.dispatchKeyEvent(event)
     }

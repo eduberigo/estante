@@ -336,6 +336,27 @@ fun ReaderScreen(
         if (a != null) goTo(a.first)
     }
 
+    // Virada rápida (pedal segurado): troca na hora, sem deslizar nem piscar.
+    val turnFast: (Int) -> Unit = remember(pager, count) {
+        { delta ->
+            val base = if (aim >= 0 && animJob?.isActive == true) aim else pager.currentPage
+            val target = (base + delta).coerceIn(0, count - 1)
+            if (target != base) {
+                aim = target
+                animJob?.cancel()
+                animJob = scope.launch {
+                    try {
+                        if (flash.value != 0f) flash.snapTo(0f)
+                        pager.scrollToPage(target)
+                        android.util.Log.i("Estante", "virada → página ${target + 1} (pedal segurado)")
+                    } finally {
+                        if (aim == target) aim = -1
+                    }
+                }
+            }
+        }
+    }
+
     val turn: (Int) -> Unit = remember(pager, count) {
         { delta ->
             val base = if (aim >= 0 && animJob?.isActive == true) aim else pager.currentPage
@@ -349,10 +370,12 @@ fun ReaderScreen(
     DisposableEffect(turn) {
         // Foco num receptor de teclas invisível: a primeira pisada do pedal não se perde.
         activity.window.decorView.post { activity.focusKeyCatcher(true) }
-        activity.keyHandler = { code, down ->
+        activity.keyHandler = { code, down, repeat ->
+            // Pedal segurado = seta do teclado segurada: vira página atrás de página (sem animação, para
+            // correr rápido por songbooks longos) até o fim do arquivo. Nunca passa para outra música.
             when (code) {
-                in nextKeys -> { if (down) turn(1); true }
-                in prevKeys -> { if (down) turn(-1); true }
+                in nextKeys -> { if (down) { if (repeat) turnFast(1) else turn(1) }; true }
+                in prevKeys -> { if (down) { if (repeat) turnFast(-1) else turn(-1) }; true }
                 else -> false
             }
         }

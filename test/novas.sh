@@ -22,3 +22,4 @@ python3 -u test/virada.py 2>&1 | tee out/virada.txt
 python3 -u test/novas6.py 2>&1 | tee out/novas6.txt
 python3 -u test/novas7.py 2>&1 | tee out/novas7.txt
 python3 -u test/novas8.py 2>&1 | tee out/novas8.txt
+python3 -u test/pedal.py 2>&1 | tee out/pedal.txt
