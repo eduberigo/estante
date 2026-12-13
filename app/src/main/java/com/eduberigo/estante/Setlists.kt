@@ -139,7 +139,7 @@ fun SetlistContent(
                 )
             }
         }
-        if (paths.size > 1) {
+        if (paths.size > 1 || find.isNotEmpty()) {
             OutlinedTextField(
                 value = find,
                 onValueChange = { find = it },
