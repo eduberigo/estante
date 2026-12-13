@@ -239,6 +239,11 @@ class Prefs(ctx: Context) {
     fun unifyKey(tab: Int): String? = sp.getString("unifyKey$tab", null)
     fun setUnifyKey(tab: Int, key: String) { sp.edit().putString("unifyKey$tab", key).apply() }
 
+    /** Busca por palavra inteira (padrão ligado). */
+    var searchWhole: Boolean
+        get() = sp.getBoolean("searchWhole", true)
+        set(v) { sp.edit().putBoolean("searchWhole", v).apply() }
+
     /** Animação da virada de página no leitor: 0 sem, 1 deslizar, 2 piscar. */
     var pageAnim: Int
         get() = sp.getInt("pageAnim", 1)

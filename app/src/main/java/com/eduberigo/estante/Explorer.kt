@@ -229,6 +229,19 @@ class ExplorerState(private val prefs: Prefs) {
     var searching by mutableStateOf(false)
     var query by mutableStateOf("")
     var results by mutableStateOf<List<Entry>>(emptyList())
+
+    /** Busca por palavra inteira (padrão): "ship" não acha "Friendship". Desligado = qualquer parte da palavra. */
+    var searchWhole by mutableStateOf(prefs.searchWhole)
+        private set
+
+    fun updateSearchWhole(v: Boolean) {
+        searchWhole = v
+        prefs.searchWhole = v
+    }
+
+    /** Resultados onde a palavra só aparece dentro de outra (menos relevantes; ficam recolhidos). */
+    var resultsPart by mutableStateOf<List<Entry>>(emptyList())
+    var showPart by mutableStateOf(false)
     var indexing by mutableStateOf<Int?>(null)
     var indexVersion by mutableIntStateOf(0)
     var reloadTick by mutableIntStateOf(0)
@@ -624,7 +637,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         SearchIndex.forget(paths)
         state.selection = emptySet()
         if (state.selected?.let { Excluded.has(it.path) } == true) state.selected = null
-        if (state.searching) state.results = state.results.filterNot { Excluded.has(it.path) }
+        if (state.searching) {
+            state.results = state.results.filterNot { Excluded.has(it.path) }
+            state.resultsPart = state.resultsPart.filterNot { Excluded.has(it.path) }
+        }
         state.reloadTick++
         state.indexVersion++
         announce(
@@ -707,12 +723,17 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     }
 
     // Busca com pequeno atraso enquanto digita.
-    LaunchedEffect(state.query, state.indexVersion, state.searching) {
+    LaunchedEffect(state.query, state.indexVersion, state.searching, state.searchWhole) {
         if (!state.searching) return@LaunchedEffect
         delay(200)
         val q = state.query
-        state.results = if (q.isBlank()) emptyList() else withContext(Dispatchers.Default) { SearchIndex.search(q) }
+        val f = if (q.isBlank()) SearchIndex.Found(emptyList(), emptyList()) else withContext(Dispatchers.Default) {
+            SearchIndex.search(q, state.searchWhole)
+        }
+        state.results = f.whole
+        state.resultsPart = f.part
     }
+    LaunchedEffect(state.query) { state.showPart = false }
 
     val atVolumeRoot = volumes.any { it.dir.absolutePath == state.dir.absolutePath } ||
         state.dir.parentFile == null
@@ -1068,6 +1089,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         ) { Text("+") }
                                     }
                                     DropdownMenuItem(
+                                        text = { Text(if (state.searchWhole) "Busca: palavra inteira" else "Busca: qualquer parte da palavra") },
+                                        onClick = { state.updateSearchWhole(!state.searchWhole) },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Virada de página: " + listOf("sem animação", "deslizar", "piscar")[pageAnimPref.coerceIn(0, 2)]) },
                                         onClick = {
                                             pageAnimPref = when (pageAnimPref) { 1 -> 2; 2 -> 0; else -> 1 }
@@ -1367,7 +1392,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                         announce("Renomeado para \"${dst.name}\"", Act.Renamed(f.absolutePath, dst.absolutePath))
                         if (state.selected?.path == f.absolutePath) state.selected = Fs.entry(dst)
                         state.reloadTick++
-                        if (state.searching) state.results = state.results.map { if (it.path == f.absolutePath) Fs.entry(dst) else it }
+                        if (state.searching) {
+                            state.results = state.results.map { if (it.path == f.absolutePath) Fs.entry(dst) else it }
+                            state.resultsPart = state.resultsPart.map { if (it.path == f.absolutePath) Fs.entry(dst) else it }
+                        }
                         scope.launch { SearchIndex.ensure(ctx, roots, force = true) { }; state.indexVersion++ }
                     }
                     else -> Toast.makeText(ctx, "Não foi possível renomear", Toast.LENGTH_LONG).show()
@@ -1775,10 +1803,40 @@ private fun SearchInfo(state: ExplorerState, roots: List<File>) {
     val text = when {
         n != null -> "Indexando $where… $n arquivos"
         state.query.isBlank() -> "Buscando em $where (${SearchIndex.size} arquivos). Várias palavras: todas precisam aparecer."
-        else -> "${state.results.size}${if (state.results.size >= 400) "+" else ""} resultados em $where"
+        else -> "${state.results.size}${if (state.results.size >= 400) "+" else ""} resultado${if (state.results.size == 1) "" else "s"}" +
+            (if (state.searchWhole) " com a palavra inteira" else "") + " em $where"
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            // Liga/desliga a busca por palavra inteira (fica guardado).
+            androidx.compose.material3.FilterChip(
+                selected = state.searchWhole,
+                onClick = { state.updateSearchWhole(!state.searchWhole) },
+                label = { Text("Palavra inteira") },
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        val part = state.resultsPart.size
+        if (state.searchWhole && part > 0 && n == null && state.query.isNotBlank()) {
+            // Menos relevantes: a palavra aparece dentro de outra (ex.: "ship" em "Friendship").
+            androidx.compose.material3.TextButton(
+                onClick = { state.showPart = !state.showPart },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+            ) {
+                Text(
+                    (if (state.showPart) "▾ " else "▸ ") +
+                        "$part${if (part >= 400) "+" else ""} também contêm \"${state.query.trim()}\" dentro de outra palavra" +
+                        if (state.showPart) " (no fim da lista)" else " — mostrar",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
         if (n != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp).height(2.dp))
         if (state.query.isNotBlank()) {
             androidx.compose.material3.OutlinedTextField(
@@ -1998,15 +2056,14 @@ private fun ResultsList(state: ExplorerState, onClick: (Entry) -> Unit, onLong: 
     }
     val tokens = remember(state.query) { Fs.norm(state.query).split(' ', '\t').filter { it.isNotBlank() } }
     val tokens2 = remember(state.query2) { Fs.norm(state.query2).split(' ', '\t').filter { it.isNotBlank() } }
-    val list = remember(state.results, tokens2) {
-        if (tokens2.isEmpty()) {
-            state.results
-        } else {
-            state.results.filter { e ->
-                val k = Fs.norm(state.shortFolder(e.file) + " " + e.name)
-                tokens2.all { k.contains(it) }
-            }
-        }
+    fun refine(l: List<Entry>): List<Entry> = if (tokens2.isEmpty()) l else l.filter { e ->
+        val k = Fs.norm(state.shortFolder(e.file) + " " + e.name)
+        tokens2.all { if (state.searchWhole) SearchIndex.hasWord(k, it) else k.contains(it) }
+    }
+    val list = remember(state.results, tokens2, state.searchWhole) { refine(state.results) }
+    // Palavra inteira primeiro; as que só contêm a palavra dentro de outra vêm no fim, se pedir.
+    val tail = remember(state.resultsPart, state.showPart, tokens2, state.searchWhole) {
+        if (state.showPart && state.searchWhole) refine(state.resultsPart) else emptyList()
     }
     EntryRows(
         state = state,
@@ -2016,6 +2073,8 @@ private fun ResultsList(state: ExplorerState, onClick: (Entry) -> Unit, onLong: 
         highlight = tokens + tokens2,
         onClick = onClick,
         onLong = onLong,
+        tail = tail,
+        tailLabel = "Dentro de outra palavra",
     )
 }
 
@@ -2781,31 +2840,18 @@ internal fun EntryRows(
     highlight: List<String>,
     onClick: (Entry) -> Unit,
     onLong: (Entry) -> Unit,
+    tail: List<Entry> = emptyList(),
+    tailLabel: String = "",
 ) {
     val ctx = LocalContext.current
     val vols = remember { Fs.volumes(ctx) }
-    androidx.compose.runtime.SideEffect { state.visible = list }
-    val groups: List<Pair<String?, List<Entry>>> = remember(list, state.groupByVolume, state.groupByFolder) {
-        val byVol: List<Pair<String?, List<Entry>>> = if (!state.groupByVolume) {
-            listOf(null to list)
-        } else {
-            val m = list.groupBy { Fs.volumeOf(it.file, vols) }
-            vols.mapNotNull { v -> m[v]?.let { v.label to it } } +
-                listOfNotNull(m[null]?.let { "Outros locais" to it })
-        }
-        if (!state.groupByFolder) {
-            byVol
-        } else {
-            // Dentro de cada local, um grupo por pasta (ex.: "Partituras › Casamentos").
-            byVol.flatMap { (vol, items) ->
-                items.groupBy { it.file.parent.orEmpty() }
-                    .map { (_, inFolder) ->
-                        val folder = state.shortFolder(inFolder.first().file)
-                        (if (vol != null) "$vol • $folder" else folder) to inFolder
-                    }
-                    .sortedWith(Comparator { a, b -> NaturalOrder.compare(a.first, b.first) })
+    androidx.compose.runtime.SideEffect { state.visible = list + tail }
+    val groups: List<Pair<String?, List<Entry>>> = remember(list, tail, state.groupByVolume, state.groupByFolder) {
+        groupEntries(state, list, vols) +
+            // Menos relevantes, sempre depois de todos os outros (ex.: palavra dentro de outra palavra).
+            if (tail.isEmpty()) emptyList() else groupEntries(state, tail, vols).map { (l, items) ->
+                (if (l == null) tailLabel else "$tailLabel — $l") to items
             }
-        }
     }
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -2865,6 +2911,30 @@ internal fun EntryRows(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Agrupa por local (memória/cartão) e por pasta, conforme as opções da busca. */
+private fun groupEntries(state: ExplorerState, list: List<Entry>, vols: List<Volume>): List<Pair<String?, List<Entry>>> {
+    val byVol: List<Pair<String?, List<Entry>>> = if (!state.groupByVolume) {
+        listOf(null to list)
+    } else {
+        val m = list.groupBy { Fs.volumeOf(it.file, vols) }
+        vols.mapNotNull { v -> m[v]?.let { v.label to it } } +
+            listOfNotNull(m[null]?.let { "Outros locais" to it })
+    }
+    return if (!state.groupByFolder) {
+        byVol
+    } else {
+        // Dentro de cada local, um grupo por pasta (ex.: "Partituras › Casamentos").
+        byVol.flatMap { (vol, items) ->
+            items.groupBy { it.file.parent.orEmpty() }
+                .map { (_, inFolder) ->
+                    val folder = state.shortFolder(inFolder.first().file)
+                    (if (vol != null) "$vol • $folder" else folder) to inFolder
+                }
+                .sortedWith(Comparator { a, b -> NaturalOrder.compare(a.first, b.first) })
         }
     }
 }

@@ -212,22 +212,51 @@ object SearchIndex {
     /** Todos os caminhos indexados (para navegar por artista, título, gênero, tom). */
     fun allPaths(): List<String> = items.asSequence().map { it.path }.filter { !Excluded.has(it) }.toList()
 
-    /** Todas as palavras precisam aparecer no caminho (pasta + nome), sem acento. */
-    fun search(query: String, limit: Int = 400): List<Entry> {
+    /**
+     * A palavra [t] aparece inteira em [key]? ("ship" acha "Ship of Fools", não acha "Friendship").
+     * Espaço, hífen, barra, ponto, parênteses etc. separam as palavras.
+     */
+    fun hasWord(key: String, t: String): Boolean {
+        var i = key.indexOf(t)
+        while (i >= 0) {
+            val e = i + t.length
+            if ((i == 0 || !key[i - 1].isLetterOrDigit()) && (e >= key.length || !key[e].isLetterOrDigit())) return true
+            i = key.indexOf(t, i + 1)
+        }
+        return false
+    }
+
+    /** [whole] = todas as palavras inteiras; [part] = só aparecem dentro de outras palavras (menos relevantes). */
+    data class Found(val whole: List<Entry>, val part: List<Entry>)
+
+    /**
+     * Todas as palavras precisam aparecer no caminho (pasta + nome), sem acento.
+     * Com [wholeWords], o que só bate dentro de outra palavra vai para [Found.part].
+     */
+    fun search(query: String, wholeWords: Boolean, limit: Int = 400): Found {
         val tokens = Fs.norm(query).split(' ', '\t').filter { it.isNotBlank() }
-        if (tokens.isEmpty()) return emptyList()
+        if (tokens.isEmpty()) return Found(emptyList(), emptyList())
         val missing = HashSet<String>()
-        val out = items.asSequence()
-            .filter { item -> tokens.all { item.key.contains(it) } }
-            .filter { item -> !Excluded.has(item.path) }
+        val whole = ArrayList<Item>()
+        val part = ArrayList<Item>()
+        for (item in items) {
+            if (whole.size >= limit && (part.size >= limit || !wholeWords)) break
+            if (!tokens.all { item.key.contains(it) }) continue
+            if (Excluded.has(item.path)) continue
             // Arquivo apagado ou movido fora do app: some da busca (e do índice).
-            .filter { item -> File(item.path).exists().also { ok -> if (!ok) missing.add(item.path) } }
-            .take(limit)
-            .map { Fs.entry(File(it.path)) }
-            .sortedWith(Comparator { a, b -> NaturalOrder.compare(a.name, b.name) })
-            .toList()
+            if (!File(item.path).exists()) {
+                missing.add(item.path)
+                continue
+            }
+            if (!wholeWords || tokens.all { hasWord(item.key, it) }) {
+                if (whole.size < limit) whole.add(item)
+            } else if (part.size < limit) {
+                part.add(item)
+            }
+        }
         if (missing.isNotEmpty()) forget(missing)
-        return out
+        fun ent(l: List<Item>) = l.map { Fs.entry(File(it.path)) }.sortedWith(Comparator { a, b -> NaturalOrder.compare(a.name, b.name) })
+        return Found(ent(whole), ent(part))
     }
 
     /** Tira caminhos do índice na hora (depois de apagar/mover pelo app ou ao achar arquivo sumido). */
