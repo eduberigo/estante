@@ -237,7 +237,7 @@ tap("+ Início", exact=True, wait=1.5)
 check("depois de tocar: 'No Início ✓'", any(v == "No Início ✓" for v in texts()))
 tap("Início", exact=True, wait=2)
 scroll_top()
-check("a pasta específica aparece no Início", any(v == "Casamentos" for v in texts()))
+check("a pasta específica aparece no Início", find_scroll("Casamentos", tries=10))
 
 long_tap("Casamentos", exact=True, wait=1.5)
 t = texts()
@@ -246,13 +246,14 @@ i_del = next((i for i, v in enumerate(t) if v.startswith("Apagar a pasta do apar
 check("opções da pasta: 'Remover do Início (não apaga nada)' vem antes de apagar", 0 <= i_rem < i_del, f"{i_rem} < {i_del}")
 check("opções da pasta: 'Tirar do app' aparece", any(v.startswith("Tirar do app (não apaga") for v in t))
 tap("Remover do Início", wait=1.5)
-check("Remover do Início: some do Início", not any(v == "Casamentos" for v in texts()))
+check("Remover do Início: some do Início", not find_scroll("Casamentos", tries=6))
 check("…e nada foi apagado", "Perfect" in sh(f'ls "{C}"'))
 
 # raiz do armazenamento no Início: sem apagar/mover/renomear
 sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "/storage/emulated/0"'); time.sleep(7)
 scroll_top()
+find_scroll("0", tries=10)
 long_tap("0", exact=True, wait=1.5)
 t = texts()
 check("raiz '0': não oferece apagar, mover nem renomear",
