@@ -74,6 +74,8 @@ object SearchIndex {
             val all = if (force) readCache(cacheFile) else cached
             val per = LinkedHashMap<String, List<String>>()
             var counted = 0
+            // Guardado a cada pasta lida: se o app fechar no meio, as pastas já lidas não são lidas de novo.
+            val saving = LinkedHashMap<String, List<String>>(all)
             for (root in roots) {
                 val key = root.absolutePath
                 val have = cached[key]
@@ -83,19 +85,15 @@ object SearchIndex {
                 }
                 val list = ArrayList<String>()
                 if (!Excluded.has(key)) {
-                    root.walkTopDown()
-                        // Pastas tiradas do app (fora do app) não são lidas.
-                        .onEnter { it == root || (!it.name.startsWith(".") && it.name != "Estante-Lixeira" && !Excluded.has(it.absolutePath)) }
-                        .forEach { f ->
-                            ensureActive()
-                            if (f.isFile && !f.name.startsWith(".") && Fs.kindOf(f, false) != Kind.OTHER && !Excluded.has(f.absolutePath)) {
-                                list.add(f.absolutePath)
-                                counted++
-                                if (counted % 250 == 0) onProgress(counted)
-                            }
-                        }
+                    walkFast(root, list) {
+                        ensureActive()
+                        counted++
+                        if (counted % 250 == 0) onProgress(counted)
+                    }
                 }
                 per[key] = list
+                saving[key] = list
+                if (roots.size > 1) writeCache(cacheFile, saving)
             }
             val seen = HashSet<String>()
             val out = ArrayList<Item>()
@@ -115,9 +113,37 @@ object SearchIndex {
             // para não ler tudo de novo quando voltarem. Pastas que existem mas saíram do Início caem fora.
             val keep = LinkedHashMap<String, List<String>>(per)
             for ((k, v) in all) if (k !in keep && !File(k).isDirectory) keep[k] = v
-            if (keep != all || per.keys.any { it !in cached }) writeCache(cacheFile, keep)
+            // Também grava quando o índice veio do formato antigo (senão ele seria relido a cada abertura).
+            if (keep != all || per.keys.any { it !in cached } || !cacheFile.exists()) writeCache(cacheFile, keep)
         }
     }
+
+    /**
+     * Lê a árvore de pastas pelos nomes: arquivos com extensão de partitura (pdf, imagens) entram sem
+     * consultar o arquivo um por um (no cartão de memória isso é o que mais demora); só nomes sem essa
+     * extensão são conferidos para saber se são pastas.
+     */
+    private fun walkFast(dir: File, out: MutableList<String>, tick: () -> Unit) {
+        val names = dir.list() ?: return
+        val base = dir.absolutePath
+        for (n in names) {
+            if (n.startsWith(".")) continue
+            val p = "$base/$n"
+            val ext = n.substringAfterLast('.', "").lowercase()
+            if (ext == "pdf" || ext in imageExt) {
+                if (!Excluded.has(p)) {
+                    out.add(p)
+                    tick()
+                }
+                continue
+            }
+            if (n == "Estante-Lixeira" || Excluded.has(p)) continue
+            val f = File(p)
+            if (f.isDirectory) walkFast(f, out, tick)
+        }
+    }
+
+    private val imageExt = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif", "heic", "heif")
 
     /** Hora da última leitura completa das pastas (para não repetir a cada volta ao app). */
     @Volatile var lastFull = 0L

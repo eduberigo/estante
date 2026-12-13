@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
         SetlistRepair.init(applicationContext)
         PdfMarks.init(applicationContext)
         Played.init(applicationContext)
+        Study.init(applicationContext)
         Unify.init(applicationContext)
         hasPermission.value = Environment.isExternalStorageManager()
         intent?.getStringExtra("selftest")?.let { SelfTest.run(this, it) }
@@ -427,7 +428,8 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
                         onPrevSong = if (r.index > 0) ({ atEnd: Boolean -> reading = r.copy(index = r.index - 1, startAtEnd = atEnd) }) else null,
                         nextTitle = r.files.getOrNull(r.index + 1)?.let { songTitle(it) },
                         prevTitle = r.files.getOrNull(r.index - 1)?.let { songTitle(it) },
-                        onPlayed = { f, secs -> lib.recordPlay(f.absolutePath, secs) },
+                        // Modo estudo: não conta como tocada.
+                        onPlayed = { f, secs -> if (!Study.on) lib.recordPlay(f.absolutePath, secs) },
                         lib = lib,
                         autoCrop = explorer.autoCrop,
                         onAutoCrop = { explorer.updateAutoCrop(it) },

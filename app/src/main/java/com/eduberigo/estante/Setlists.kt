@@ -23,6 +23,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,6 +71,8 @@ fun SetlistContent(
     var exporting by remember { mutableStateOf(false) }
     var ordering by remember { mutableStateOf(false) }
     var folderPick by remember { mutableStateOf(false) }
+    // Busca dentro do setlist (nome no setlist, nome do arquivo e pasta).
+    var find by remember(id) { mutableStateOf("") }
 
     // Seleção de músicas vale só para este setlist.
     androidx.compose.runtime.DisposableEffect(id) {
@@ -135,6 +139,37 @@ fun SetlistContent(
                 )
             }
         }
+        if (paths.size > 1) {
+            OutlinedTextField(
+                value = find,
+                onValueChange = { find = it },
+                singleLine = true,
+                placeholder = { Text("Procurar neste setlist…") },
+                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Search, null) },
+                trailingIcon = {
+                    if (find.isNotEmpty()) {
+                        IconButton(onClick = { find = "" }) { Icon(androidx.compose.material.icons.Icons.Filled.Clear, "Limpar busca do setlist") }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+        // Posições que aparecem (todas, ou as que batem com a busca). A posição original é mantida,
+        // então seleção, mover, remover etc. continuam valendo para a música certa.
+        val findTokens = Fs.norm(find).split(' ', '\t').filter { it.isNotBlank() }
+        val shownIdx = if (findTokens.isEmpty()) entries.indices.toList() else entries.indices.filter { i ->
+            val e = entries[i]
+            val k = Fs.norm((labels.getOrNull(i) ?: "") + " " + e.name + " " + state.shortFolder(e.file))
+            findTokens.all { t -> if (state.searchWhole) SearchIndex.hasWord(k, t) else k.contains(t) }
+        }
+        if (findTokens.isNotEmpty()) {
+            Text(
+                if (shownIdx.isEmpty()) "Nenhuma música deste setlist tem \"${find.trim()}\"" else "${shownIdx.size} de ${entries.size}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+        }
         HorizontalDivider(Modifier.padding(top = 6.dp))
         if (paths.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -154,7 +189,8 @@ fun SetlistContent(
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(entries.size, key = { "$it:${entries[it].path}" }) { i ->
+                items(shownIdx.size, key = { "${shownIdx[it]}:${entries[shownIdx[it]].path}" }) { n ->
+                    val i = shownIdx[n]
                     val e = entries[i]
                     val label = labels.getOrNull(i) ?: e.title
                     if (state.viewMode == 0) {
@@ -184,7 +220,8 @@ fun SetlistContent(
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
-                items(entries.size, key = { "$it:${entries[it].path}" }) { i ->
+                items(shownIdx.size, key = { "${shownIdx[it]}:${entries[shownIdx[it]].path}" }) { n ->
+                    val i = shownIdx[n]
                     val e = entries[i]
                     val plays = lib.playCount(e.path)
                     val sub = if (!e.file.exists()) {

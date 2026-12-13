@@ -12,5 +12,6 @@ case "$1" in
   novas8) SO=novas8 bash test/novas.sh ;;
   pedal) SO=pedal bash test/novas.sh ;;
   busca) SO=busca bash test/novas.sh ;;
+  novas9) SO=novas9 bash test/novas.sh ;;
   *) bash test/smoke.sh; bash test/novas.sh; bash test/botoes.sh "${2:-2400}" ;;
 esac

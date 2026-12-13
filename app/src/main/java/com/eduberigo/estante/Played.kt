@@ -88,7 +88,50 @@ object Played {
         } catch (e: Exception) {
             emptyList()
         }
-        active = ctx.getSharedPreferences("estante", Context.MODE_PRIVATE).getString("periodoAtivo", "auto") ?: "auto"
+        val sp = ctx.getSharedPreferences("estante", Context.MODE_PRIVATE)
+        active = sp.getString("periodoAtivo", "auto") ?: "auto"
+        startDay = sp.getInt("cruzeiroDia", Calendar.SUNDAY)
+        resetAt = sp.getLong("zeradoEm", 0L)
+    }
+
+    /** Dia da semana em que o cruzeiro começa (padrão: domingo). A contagem "▶ N×" recomeça nesse dia. */
+    var startDay by mutableStateOf(Calendar.SUNDAY)
+        private set
+
+    /** Zerado à mão: conta só a partir daqui (vale para o cruzeiro desta semana). 0 = nunca. */
+    var resetAt by mutableStateOf(0L)
+        private set
+
+    fun setStartDay(ctx: Context, day: Int) {
+        startDay = day
+        ctx.getSharedPreferences("estante", Context.MODE_PRIVATE).edit().putInt("cruzeiroDia", day).apply()
+    }
+
+    fun resetNow(ctx: Context, at: Long = System.currentTimeMillis()) {
+        resetAt = at
+        ctx.getSharedPreferences("estante", Context.MODE_PRIVATE).edit().putLong("zeradoEm", at).apply()
+    }
+
+    /** Início do cruzeiro desta semana: o último [startDay] às 5 h (o show da madrugada conta no dia anterior). */
+    fun cruiseStart(now: Long = System.currentTimeMillis()): Long {
+        var s = nightStart(now)
+        val c = Calendar.getInstance()
+        for (i in 0..7) {
+            c.timeInMillis = s
+            if (c.get(Calendar.DAY_OF_WEEK) == startDay) return s
+            s -= DAY
+        }
+        return nightStart(now)
+    }
+
+    /** Cruzeiro desta semana, respeitando o "zerar agora". */
+    fun weekRange(now: Long = System.currentTimeMillis()): Triple<String, Long, Long> {
+        val cs = cruiseStart(now)
+        return if (resetAt > cs && resetAt <= now) {
+            Triple("Desde ${dayTimeText(resetAt)} (zerado)", resetAt, now)
+        } else {
+            Triple("Cruzeiro desta semana", cs, now)
+        }
     }
 
     fun setActive(ctx: Context, id: String) {
@@ -122,7 +165,7 @@ object Played {
         return periods.firstOrNull { now in it.start..it.end } ?: periods.maxByOrNull { it.start }
     }
 
-    /** Início/fim do período escolhido; "auto" = cruzeiro em vigor, ou os últimos 7 dias. */
+    /** Início/fim do período escolhido; "auto" = cruzeiro salvo em vigor, ou o cruzeiro desta semana (desde o domingo). */
     fun range(id: String = active): Triple<String, Long, Long> {
         val now = System.currentTimeMillis()
         val today = startOfDay(now)
@@ -130,8 +173,9 @@ object Played {
         return when (id) {
             "30d" -> Triple("Últimos 30 dias", today - 29 * DAY, now)
             "7d" -> Triple("Últimos 7 dias", today - 6 * DAY, now)
+            "semana" -> weekRange(now)
             else -> periods.firstOrNull { now in it.start..it.end }?.let { Triple(it.name, it.start, it.end) }
-                ?: Triple("Últimos 7 dias", today - 6 * DAY, now)
+                ?: weekRange(now)
         }
     }
 
@@ -181,6 +225,50 @@ object Played {
     fun dayTimeText(ms: Long): String = SimpleDateFormat("EEE dd/MM HH:mm", PT).format(Date(ms))
 }
 
+/**
+ * Modo estudo: enquanto ligado, abrir partituras não conta como tocada (nem no "▶ N×", nem em
+ * "Tocadas por período", nem nas mais tocadas). Os Recentes continuam registrando. Fica ligado até desligar.
+ */
+object Study {
+    var on by mutableStateOf(false)
+        private set
+
+    fun init(ctx: Context) {
+        on = ctx.getSharedPreferences("estante", Context.MODE_PRIVATE).getBoolean("modoEstudo", false)
+    }
+
+    fun set(ctx: Context, v: Boolean) {
+        on = v
+        ctx.getSharedPreferences("estante", Context.MODE_PRIVATE).edit().putBoolean("modoEstudo", v).apply()
+    }
+}
+
+/** Faixa de aviso: modo estudo ligado (tocar desliga). */
+@Composable
+fun StudyBanner(onOff: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(StudyColor)
+            .clickable(onClick = onOff)
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Modo estudo: o que você abrir não conta como tocada",
+            color = Color.White,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.weight(1f),
+        )
+        Text("Desligar", color = Color.White, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** Cor do modo estudo (roxo, para não confundir com o verde de "tocada hoje"). */
+val StudyColor = Color(0xFF6A1B9A)
+
+private val WeekDays = listOf("Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado")
+
 /** Marca nas listas: quantas vezes cada música (por nome) foi tocada no período escolhido. */
 val LocalPlayed = androidx.compose.runtime.staticCompositionLocalOf<Map<String, Int>> { emptyMap() }
 
@@ -216,7 +304,7 @@ internal fun PlayedContent(
     onSaveSetlist: (String, List<String>) -> Unit,
 ) {
     val (name, from, to) = Played.range()
-    val songs = remember(lib.history, Played.active, Played.periods) { Played.songs(lib.history, from, to) }
+    val songs = remember(lib.history, Played.active, Played.periods, Played.resetAt, Played.startDay) { Played.songs(lib.history, from, to) }
     var sort by remember { mutableStateOf(0) } // 0 = mais repetidas, 1 = A–Z, 2 = mais recentes
     var filter by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Period?>(null) }
@@ -247,6 +335,11 @@ internal fun PlayedContent(
                     label = { Text(p.name) },
                 )
             }
+            FilterChip(
+                selected = Played.active == "semana" || (Played.active == "auto" && Played.periods.none { System.currentTimeMillis() in it.start..it.end }),
+                onClick = { Played.setActive(ctx, "semana") },
+                label = { Text("Cruzeiro desta semana") },
+            )
             FilterChip(selected = Played.active == "7d", onClick = { Played.setActive(ctx, "7d") }, label = { Text("Últimos 7 dias") })
             FilterChip(selected = Played.active == "30d", onClick = { Played.setActive(ctx, "30d") }, label = { Text("Últimos 30 dias") })
             TextButton(onClick = {
@@ -269,6 +362,47 @@ internal fun PlayedContent(
             }
             Played.periods.firstOrNull { it.name == name }?.let { p ->
                 TextButton(onClick = { editing = p }) { Text("Editar") }
+            }
+        }
+        // Contagem do cruzeiro: recomeça sozinha no dia de início; "Zerar agora" recomeça na hora.
+        val weekMode = Played.active == "semana" || (Played.active == "auto" && Played.periods.none { System.currentTimeMillis() in it.start..it.end })
+        if (weekMode) {
+            var dayMenu by remember { mutableStateOf(false) }
+            var askReset by remember { mutableStateOf(false) }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box {
+                    TextButton(onClick = { dayMenu = true }) { Text("Começa: ${WeekDays[Played.startDay - 1]} ▾") }
+                    androidx.compose.material3.DropdownMenu(expanded = dayMenu, onDismissRequest = { dayMenu = false }) {
+                        WeekDays.forEachIndexed { i, d ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text((if (Played.startDay == i + 1) "● " else "○ ") + d) },
+                                onClick = { Played.setStartDay(ctx, i + 1); dayMenu = false },
+                            )
+                        }
+                    }
+                }
+                TextButton(onClick = { askReset = true }) { Text("Zerar agora") }
+                if (Played.resetAt > Played.cruiseStart()) {
+                    TextButton(onClick = { Played.resetNow(ctx, 0L) }) { Text("Desfazer zerar") }
+                }
+            }
+            if (askReset) {
+                AlertDialog(
+                    onDismissRequest = { askReset = false },
+                    title = { Text("Zerar a contagem agora?") },
+                    text = {
+                        Text(
+                            "O \"▶ N×\" das listas volta a contar a partir de agora. Nada é apagado: as vezes " +
+                                "anteriores continuam em \"Últimos 7 dias\" e \"Últimos 30 dias\". " +
+                                "Toda ${WeekDays[Played.startDay - 1].lowercase()} a contagem recomeça sozinha."
+                        )
+                    },
+                    confirmButton = { TextButton(onClick = { Played.resetNow(ctx); askReset = false }) { Text("Zerar") } },
+                    dismissButton = { TextButton(onClick = { askReset = false }) { Text("Cancelar") } },
+                )
             }
         }
         Row(

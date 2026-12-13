@@ -693,7 +693,9 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     LaunchedEffect(rootsKey) {
         SearchIndex.ensure(ctx, roots, force = false) { }
         state.indexVersion++
-        // Atualiza em silêncio (arquivos novos, cartão de memória inserido depois).
+        // Atualiza em silêncio (arquivos novos, cartão de memória inserido depois), depois de o app
+        // já estar aberto e respondendo. O índice guardado vale enquanto isso.
+        delay(6000)
         SearchIndex.ensure(ctx, roots, force = true) { }
         state.indexVersion++
     }
@@ -788,7 +790,9 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         state.selected = Fs.entry(f)
     }
 
-    val playedCounts = remember(lib.history, Played.active, Played.periods) { Played.counts(lib.history) }
+    val playedCounts = remember(lib.history, Played.active, Played.periods, Played.resetAt, Played.startDay, state.reloadTick) {
+        Played.counts(lib.history)
+    }
     // Recalcula ao voltar ao app (reloadTick), para "hoje" virar no dia seguinte.
     val playedToday = remember(lib.history, state.reloadTick) { Played.today(lib.history) }
     androidx.compose.runtime.CompositionLocalProvider(
@@ -1089,6 +1093,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         ) { Text("+") }
                                     }
                                     DropdownMenuItem(
+                                        text = { Text(if (Study.on) "Modo estudo: ligado" else "Modo estudo: desligado") },
+                                        onClick = { menuOpen = false; Study.set(ctx, !Study.on) },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text(if (state.searchWhole) "Busca: palavra inteira" else "Busca: qualquer parte da palavra") },
                                         onClick = { state.updateSearchWhole(!state.searchWhole) },
                                     )
@@ -1138,6 +1146,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             },
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize()) {
+                if (Study.on) StudyBanner { Study.set(ctx, false) }
                 val browser: @Composable () -> Unit = {
                     Column(Modifier.fillMaxSize()) {
                         state.replacing?.let { rp -> ReplaceBar(rp) { state.replacing = null } }

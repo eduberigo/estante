@@ -533,6 +533,14 @@ fun ReaderScreen(
                             Text("⏭", color = if (onNextSong != null) Color.White else Color.DarkGray, style = MaterialTheme.typography.titleLarge)
                         }
                     }
+                    // Modo estudo: liga/desliga aqui mesmo (não conta como tocada).
+                    androidx.compose.material3.FilterChip(
+                        selected = Study.on,
+                        onClick = { Study.set(ctx, !Study.on) },
+                        label = { Text("Estudo", color = Color.White) },
+                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = StudyColor),
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
                     Text(clock, color = Color.White, modifier = Modifier.padding(horizontal = 8.dp))
                     Text(
                         "${pager.currentPage + 1} / $count",
@@ -783,7 +791,7 @@ fun ReaderScreen(
         // Com a barra de cima aberta, o relógio aparece dentro dela.
         if (!showBars || tool != null || cropEdit) {
             Text(
-                if (position != null) "${position.first + 1}/${position.second} • $clock" else clock,
+                (if (Study.on) "Estudo • " else "") + if (position != null) "${position.first + 1}/${position.second} • $clock" else clock,
                 color = Color.White,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier
@@ -791,7 +799,7 @@ fun ReaderScreen(
                     .statusBarsPadding()
                     .displayCutoutPadding()
                     .padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                    .background(if (Study.on) StudyColor else Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
