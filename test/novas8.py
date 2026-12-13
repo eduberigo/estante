@@ -190,7 +190,15 @@ def checked_boxes():
 
 
 def detail_of(name):
-    """Texto de detalhe ("N músicas") do bloco de setlist com esse nome."""
+    """Texto de detalhe ("N músicas") do bloco de setlist com esse nome (rola um pouco se estiver cortado)."""
+    d = _detail_of(name)
+    if not d:
+        sh(f"input swipe {W // 2} {H * 2 // 3} {W // 2} {H // 2} 300"); time.sleep(1)
+        d = _detail_of(name)
+    return d
+
+
+def _detail_of(name):
     r = dump()
     if r is None:
         return ""
