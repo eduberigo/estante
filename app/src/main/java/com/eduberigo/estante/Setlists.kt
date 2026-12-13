@@ -116,7 +116,7 @@ fun SetlistContent(
         }
         Text(
             when {
-                manual != null -> "${paths.size} músicas • segure o dedo numa música para selecionar (copiar ou mover para outro setlist, renomear, remover)"
+                manual != null -> "${paths.size} música${if (paths.size == 1) "" else "s"} • segure o dedo numa música para selecionar (copiar ou mover para outro setlist, renomear, remover)"
                 id == "auto:top" -> "Automático: as mais tocadas, da mais para a menos tocada"
                 else -> "Automático: mais tocadas deste artista (artista estimado pelo nome do arquivo)"
             },
