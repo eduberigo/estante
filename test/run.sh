@@ -13,5 +13,7 @@ case "$1" in
   pedal) SO=pedal bash test/novas.sh ;;
   busca) SO=busca bash test/novas.sh ;;
   novas9) SO=novas9 bash test/novas.sh ;;
+  pastas) SO=pastas bash test/novas.sh ;;
+  so:*) SO="${1#so:}" bash test/novas.sh ;;   # um teste só, pelo nome do arquivo (ex.: so:novas3)
   *) bash test/smoke.sh; bash test/novas.sh; bash test/botoes.sh "${2:-2400}" ;;
 esac

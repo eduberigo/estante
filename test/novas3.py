@@ -85,7 +85,7 @@ tap("Ver em lista")
 def delete_garota():
     tap("Garota de Ipanema", long=True)
     tap("Opções", exact=True)
-    tap("Excluir", exact=True)
+    tap("Apagar do aparelho")
     tap("Apagar", exact=True, wait=3)
 
 

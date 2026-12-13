@@ -867,6 +867,13 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                             }
                         },
                         onDelete = { confirmDelete = state.selection.toList() },
+                        onExclude = { excludeFromApp(state.selection.toList()) },
+                        onPin = {
+                            val dirs = state.selection.filter { File(it).isDirectory }
+                            dirs.forEach { if (!state.isPinned(it)) state.togglePin(it) }
+                            state.selection = emptySet()
+                            Toast.makeText(ctx, "${dirs.size} pasta(s) no Início", Toast.LENGTH_SHORT).show()
+                        },
                     )
                 } else TopAppBar(
                     title = {
@@ -1155,6 +1162,16 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                             state.inFolder -> {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.weight(1f)) { Breadcrumbs(state.dir, volumes) { state.navigate(it) } }
+                                    // Pôr esta pasta no Início (ou tirar), sem apagar nada.
+                                    val here = state.dir.absolutePath
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        state.togglePin(here)
+                                        Toast.makeText(
+                                            ctx,
+                                            if (state.isPinned(here)) "\"${state.dir.name}\" adicionada ao Início" else "\"${state.dir.name}\" saiu do Início (nada foi apagado)",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }) { Text(if (state.isPinned(here)) "No Início ✓" else "+ Início", maxLines = 1) }
                                     IconButton(onClick = {
                                         state.folderFilter = if (state.folderFilter == null) "" else null
                                     }) {
@@ -1729,26 +1746,22 @@ private fun ActionsDialog(
                         StarsRow(Ratings.of(e.path), { n -> Ratings.set(listOf(e.path), n) })
                     }
                 }
-                if (onPreview != null) ActionRow("Pré-visualizar") { onPreview() }
-                if (onMove != null) ActionRow("Mover para…") { onMove() }
-                if (onCopy != null) ActionRow("Copiar para…") { onCopy() }
-                if (onRename != null) ActionRow("Renomear…") { onRename() }
-                if (onDelete != null) {
-                    Text(
-                        "Excluir",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.fillMaxWidth().clickable { onDelete() }.padding(horizontal = 20.dp, vertical = 14.dp),
-                    )
-                }
-                HorizontalDivider()
-                if (onSelect != null) ActionRow("Selecionar vários…") { onSelect() }
+                // Raiz do armazenamento ("0", cartão): nunca mover, renomear nem apagar.
+                val storageRoot = e.kind == Kind.DIR && e.file.parentFile?.absolutePath.let { it == "/storage/emulated" || it == "/storage" }
                 val pinned = state.isPinned(e.path)
+                // Primeiro o que NÃO apaga nada: tirar do Início / do app.
                 if (e.kind == Kind.DIR) {
-                    ActionRow(if (pinned) "Remover do Início" else "Adicionar ao Início") {
+                    ActionRow(if (pinned) "Remover do Início (não apaga nada)" else "Adicionar ao Início") {
                         state.togglePin(e.path); onDismiss()
                     }
                 }
+                if (onExclude != null && !storageRoot) ActionRow("Tirar do app (não apaga do aparelho)") { onExclude() }
+                HorizontalDivider()
+                if (onPreview != null) ActionRow("Pré-visualizar") { onPreview() }
+                if (onMove != null && !storageRoot) ActionRow("Mover para…") { onMove() }
+                if (onCopy != null) ActionRow("Copiar para…") { onCopy() }
+                if (onRename != null && !storageRoot) ActionRow("Renomear…") { onRename() }
+                if (onSelect != null) ActionRow("Selecionar vários…") { onSelect() }
                 ActionRow(if (state.isFav(e.path)) "Remover dos favoritos" else "Adicionar aos favoritos") {
                     state.toggleFav(e.path); onDismiss()
                 }
@@ -1760,9 +1773,15 @@ private fun ActionsDialog(
                 if (onAddToSetlist != null) ActionRow("Adicionar a setlist…") { onAddToSetlist() }
                 if (onPrepare != null) ActionRow("Gravar ajustes de imagem no arquivo (modo legível)…") { onPrepare() }
                 if (onShowFolder != null) ActionRow("Mostrar na pasta") { onShowFolder() }
-                if (onExclude != null) {
+                // Apagar de verdade fica por último e diz o que faz.
+                if (onDelete != null && !storageRoot) {
                     HorizontalDivider()
-                    ActionRow("Tirar do app (não apaga do aparelho)") { onExclude() }
+                    Text(
+                        if (e.kind == Kind.DIR) "Apagar a pasta do aparelho (vai para a lixeira)" else "Apagar do aparelho (vai para a lixeira)",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.fillMaxWidth().clickable { onDelete() }.padding(horizontal = 20.dp, vertical = 14.dp),
+                    )
                 }
             }
         }
@@ -2774,24 +2793,36 @@ private fun SelectionTopBar(
     visible: List<Entry>,
     onOptions: () -> Unit,
     onDelete: () -> Unit,
+    onExclude: () -> Unit,
+    onPin: () -> Unit,
 ) {
-    TopAppBar(
-        navigationIcon = {
-            IconButton(onClick = { state.selection = emptySet() }) { Icon(Icons.Filled.Clear, "Sair da seleção") }
-        },
-        title = { Text("${state.selection.size} selecionado(s)") },
-        actions = {
+    val onlyDirs = state.selection.isNotEmpty() && state.selection.all { File(it).isDirectory }
+    Column {
+        TopAppBar(
+            navigationIcon = {
+                IconButton(onClick = { state.selection = emptySet() }) { Icon(Icons.Filled.Clear, "Sair da seleção") }
+            },
+            title = { Text("${state.selection.size} selecionado(s)") },
+        )
+        // Botões numa faixa que rola: o que não apaga nada vem primeiro; apagar por último.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (visible.isNotEmpty()) {
                 androidx.compose.material3.TextButton(onClick = {
                     state.selection = if (state.selection.size == visible.size) emptySet() else visible.map { it.path }.toSet()
                 }) { Text("Todos") }
             }
             Button(onClick = onOptions) { Text("Opções") }
+            if (onlyDirs) androidx.compose.material3.TextButton(onClick = onPin) { Text("+ Início") }
+            androidx.compose.material3.TextButton(onClick = onExclude) { Text("Tirar do app") }
             androidx.compose.material3.TextButton(onClick = onDelete) {
-                Text("Apagar", color = MaterialTheme.colorScheme.error)
+                Text("Apagar (lixeira)", color = MaterialTheme.colorScheme.error)
             }
-        },
-    )
+        }
+        HorizontalDivider()
+    }
 }
 
 /** Barra "escolha o arquivo": trocando uma música de setlist por outro arquivo. */
