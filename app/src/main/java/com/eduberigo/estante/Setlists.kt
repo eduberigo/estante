@@ -156,15 +156,18 @@ fun SetlistContent(
         }
         // Posições que aparecem (todas, ou as que batem com a busca). A posição original é mantida,
         // então seleção, mover, remover etc. continuam valendo para a música certa.
+        // Lista fixa nesta composição: as funções da lista (chaves, toques) não podem ver outra versão
+        // dela (depois de remover uma música a lista diminui e a posição antiga não existe mais).
+        val ents = entries
         val findTokens = Fs.norm(find).split(' ', '\t').filter { it.isNotBlank() }
-        val shownIdx = if (findTokens.isEmpty()) entries.indices.toList() else entries.indices.filter { i ->
-            val e = entries[i]
+        val shownIdx = if (findTokens.isEmpty()) ents.indices.toList() else ents.indices.filter { i ->
+            val e = ents[i]
             val k = Fs.norm((labels.getOrNull(i) ?: "") + " " + e.name + " " + state.shortFolder(e.file))
             findTokens.all { t -> if (state.searchWhole) SearchIndex.hasWord(k, t) else k.contains(t) }
         }
         if (findTokens.isNotEmpty()) {
             Text(
-                if (shownIdx.isEmpty()) "Nenhuma música deste setlist tem \"${find.trim()}\"" else "${shownIdx.size} de ${entries.size}",
+                if (shownIdx.isEmpty()) "Nenhuma música deste setlist tem \"${find.trim()}\"" else "${shownIdx.size} de ${ents.size}",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -189,9 +192,9 @@ fun SetlistContent(
                 },
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(shownIdx.size, key = { "${shownIdx[it]}:${entries[shownIdx[it]].path}" }) { n ->
+                items(shownIdx.size, key = { "${shownIdx[it]}:${ents[shownIdx[it]].path}" }) { n ->
                     val i = shownIdx[n]
-                    val e = entries[i]
+                    val e = ents[i]
                     val label = labels.getOrNull(i) ?: e.title
                     if (state.viewMode == 0) {
                         GridItem(
@@ -201,8 +204,8 @@ fun SetlistContent(
                             fav = state.isFav(e.path),
                             subtitle = if (e.file.exists() || manual == null) "${i + 1}." else "${i + 1}. toque para substituir",
                             dim = !e.file.exists(),
-                            onClick = { onClickItem(entries, i) },
-                            onLong = { onLongItem(entries, i) },
+                            onClick = { onClickItem(ents, i) },
+                            onLong = { onLongItem(ents, i) },
                             label = label,
                             thumbPx = gridPx(state.thumbSize),
                         )
@@ -211,7 +214,7 @@ fun SetlistContent(
                             e,
                             if (e.file.exists()) "${i + 1}. ${state.shortFolder(e.file)}" else "${i + 1}. ⚠ não encontrado — toque para substituir",
                             state.isSel(e.path) || i in state.itemSel, state.isFav(e.path),
-                            { onClickItem(entries, i) }, { onLongItem(entries, i) }, state.thumbSize,
+                            { onClickItem(ents, i) }, { onLongItem(ents, i) }, state.thumbSize,
                             title = label,
                             checked = if (state.itemSel.isNotEmpty()) i in state.itemSel else null,
                         )
@@ -220,9 +223,9 @@ fun SetlistContent(
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
-                items(shownIdx.size, key = { "${shownIdx[it]}:${entries[shownIdx[it]].path}" }) { n ->
+                items(shownIdx.size, key = { "${shownIdx[it]}:${ents[shownIdx[it]].path}" }) { n ->
                     val i = shownIdx[n]
-                    val e = entries[i]
+                    val e = ents[i]
                     val plays = lib.playCount(e.path)
                     val sub = if (!e.file.exists()) {
                         "${i + 1}. ⚠ não encontrado — toque para substituir"
@@ -233,7 +236,7 @@ fun SetlistContent(
                         Box(Modifier.weight(1f)) {
                             ListItemRow(
                                 e, sub, state.isSel(e.path) || i in state.itemSel, state.isFav(e.path),
-                                { onClickItem(entries, i) }, { onLongItem(entries, i) }, state.thumbSize,
+                                { onClickItem(ents, i) }, { onLongItem(ents, i) }, state.thumbSize,
                                 title = labels.getOrNull(i) ?: e.title,
                                 checked = if (state.itemSel.isNotEmpty()) i in state.itemSel else null,
                             )
