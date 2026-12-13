@@ -224,6 +224,8 @@ def home():
 
 
 print("==== PASTAS DO INICIO")
+for f in ("Perfect - Ed Sheeran - X - pop - G - 95.pdf",):
+    adb("push", f"test/pdfs/{f}", f"{C}/{f}")
 T = f"{C}/Tirar Teste - X.pdf"
 sh(f'cp "{P}" "{T}"')
 sh(f"am force-stop {PKG}")

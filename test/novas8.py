@@ -224,6 +224,9 @@ def home():
 
 
 print("==== NOVAS 8")
+# Outros testes podem ter apagado/movido as partituras de exemplo: garante que estão no lugar.
+for f in ("Perfect - Ed Sheeran - X - pop - G - 95.pdf", "Garota de Ipanema - Tom Jobim - X - brasil bossa - F - 130.pdf"):
+    adb("push", f"test/pdfs/{f}", f"{C}/{f}")
 sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{C}" '
    f'--es setlistCom "Set A|{P}|{G}§Set B|{P}§Set C|{G}" --ei setlistsTeste 14')   # muitos setlists: as janelas precisam rolar

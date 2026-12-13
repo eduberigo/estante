@@ -299,6 +299,7 @@ check("com o modo estudo desligado, conta como tocada", badge_of("Estudo Dois") 
 tap("Início", exact=True, wait=2)
 scroll_to("Tocadas por período")
 tap("Ver", exact=True, wait=3)
+tap("Cruzeiro desta semana", exact=True, wait=2)   # pode haver um cruzeiro salvo por outro teste
 t = texts()
 check("Tocadas: 'Cruzeiro desta semana' e 'Começa: Domingo'", any(v == "Cruzeiro desta semana" for v in t) and any(v.startswith("Começa: Domingo") for v in t),
       str([v for v in t if "Cruzeiro" in v or "Começa" in v]))
