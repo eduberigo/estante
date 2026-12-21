@@ -283,6 +283,16 @@ class Prefs(ctx: Context) {
         get() = getList("pinned")
         set(v) = putList("pinned", v)
 
+    /**
+     * Biblioteca: pastas que o app indexa (busca, artistas, Unificar cópias…). Separada das pastas do Início.
+     * null = ainda não definida (versões antigas indexavam as pastas do Início).
+     */
+    var library: List<String>?
+        get() = if (sp.contains("library")) getList("library") else null
+        set(v) {
+            if (v == null) sp.edit().remove("library").apply() else putList("library", v)
+        }
+
     /** Início: 0 = grade, 1 = lista compacta, 2 = lista lado a lado. */
     var homeView: Int
         get() = sp.getInt("homeView", 1)
@@ -333,7 +343,11 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
     val explorer = remember {
         ExplorerState(prefs).also { st ->
             // Usados pelo teste automático: fixar pastas no Início e abrir uma pasta direto.
-            activity.intent?.getStringExtra("fixar")?.split('|')?.forEach { if (it !in st.pinned) st.togglePin(it) }
+            // (testes) pasta no Início e na biblioteca
+            activity.intent?.getStringExtra("fixar")?.split('|')?.forEach {
+                if (it !in st.pinned) st.togglePin(it)
+                st.addLibrary(it)
+            }
             activity.intent?.getStringExtra("pasta")?.let { st.navigate(File(it)) }
             // O Android fechou o app com "Unificar cópias" aberto: volta para lá.
             if (prefs.unifyOpen && activity.intent?.getStringExtra("pasta") == null) st.openDup()

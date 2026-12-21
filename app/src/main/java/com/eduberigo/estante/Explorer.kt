@@ -166,6 +166,28 @@ class ExplorerState(private val prefs: Prefs) {
 
     var pinned by mutableStateOf(prefs.pinned)
         private set
+
+    /** Pastas da biblioteca (o que entra no índice). Na primeira vez: as do Início, como era antes. */
+    var library by mutableStateOf(prefs.library ?: prefs.pinned.also { prefs.library = it })
+        private set
+
+    fun addLibrary(path: String) {
+        // Uma pasta que já está dentro de outra da biblioteca não precisa entrar; e a nova engloba as de dentro.
+        if (inLibrary(path)) return
+        library = library.filterNot { it.startsWith("$path/") } + path
+        prefs.library = library
+    }
+
+    fun removeLibrary(path: String) {
+        library = library - path
+        prefs.library = library
+    }
+
+    /** A pasta/arquivo está dentro de alguma pasta da biblioteca? */
+    fun inLibrary(path: String): Boolean = library.any { path == it || path.startsWith("$it/") }
+
+    /** Escolhendo pasta: para o Início (false) ou para a biblioteca (true). */
+    var pickingLibrary by mutableStateOf(false)
     var favorites by mutableStateOf(prefs.favorites)
         private set
 
@@ -479,9 +501,9 @@ class ExplorerState(private val prefs: Prefs) {
         prefs.favorites = favorites
     }
 
-    /** Onde a busca procura: as pastas do Início; sem nenhuma, o armazenamento interno. */
+    /** Onde a busca procura: as pastas da biblioteca; sem nenhuma, todo o armazenamento. */
     fun searchRoots(volumes: List<Volume>): List<File> =
-        pinned.map { File(it) }.filter { it.isDirectory }
+        library.map { File(it) }.filter { it.isDirectory }
             .ifEmpty { volumes.map { it.dir }.ifEmpty { listOf(Environment.getExternalStorageDirectory()) } }
 
     var recents by mutableStateOf(prefs.recentSearches)
@@ -547,6 +569,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var bulk by remember { mutableStateOf(false) }
     var pedalTest by remember { mutableStateOf(false) }
     var excludedOpen by remember { mutableStateOf(false) }
+    var libraryOpen by remember { mutableStateOf(false) }
     var homeOrderOpen by remember { mutableStateOf(false) }
     var trashOpen by remember { mutableStateOf(false) }
     var unifyReport by remember { mutableStateOf<Unify.Result?>(null) }
@@ -686,7 +709,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         }
     }
 
-    val roots = remember(state.pinned, volumes) { state.searchRoots(volumes) }
+    val roots = remember(state.library, volumes) { state.searchRoots(volumes) }
     val rootsKey = roots.joinToString("|") { it.absolutePath }
 
     // Índice em segundo plano: deixa a busca pronta e ajuda a estimar artistas.
@@ -1037,6 +1060,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         onClick = { menuOpen = false; state.openDup() },
                                     )
                                     DropdownMenuItem(
+                                        text = { Text("Biblioteca (pastas na busca)…") },
+                                        onClick = { menuOpen = false; libraryOpen = true },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Fora do app (${Excluded.set.size})…") },
                                         onClick = { menuOpen = false; excludedOpen = true },
                                     )
@@ -1158,7 +1185,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                     Column(Modifier.fillMaxSize()) {
                         state.replacing?.let { rp -> ReplaceBar(rp) { state.replacing = null } }
                         when {
-                            state.searching -> SearchInfo(state, roots)
+                            state.searching -> SearchInfo(state, roots) { libraryOpen = true }
                             state.inFolder -> {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.weight(1f)) { Breadcrumbs(state.dir, volumes) { state.navigate(it) } }
@@ -1172,6 +1199,13 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                             Toast.LENGTH_SHORT,
                                         ).show()
                                     }) { Text(if (state.isPinned(here)) "No Início ✓" else "+ Início", maxLines = 1) }
+                                    // Pasta fora da biblioteca: os arquivos daqui não aparecem na busca.
+                                    if (!state.inLibrary(here)) {
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            state.addLibrary(here)
+                                            Toast.makeText(ctx, "\"${state.dir.name}\" está na biblioteca (entra na busca)", Toast.LENGTH_SHORT).show()
+                                        }) { Text("+ Biblioteca", maxLines = 1) }
+                                    }
                                     IconButton(onClick = {
                                         state.folderFilter = if (state.folderFilter == null) "" else null
                                     }) {
@@ -1329,12 +1363,19 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                 volumes = volumes,
                                 onAdd = {
                                     val here = state.dir.absolutePath
-                                    if (!state.isPinned(here)) state.togglePin(here)
+                                    if (state.pickingLibrary) {
+                                        state.addLibrary(here)
+                                        Toast.makeText(ctx, "\"${state.dir.name}\" está na biblioteca (entra na busca)", Toast.LENGTH_SHORT).show()
+                                        libraryOpen = true
+                                    } else {
+                                        if (!state.isPinned(here)) state.togglePin(here)
+                                        Toast.makeText(ctx, "\"${state.dir.name}\" adicionada ao Início", Toast.LENGTH_SHORT).show()
+                                    }
                                     state.pickingFolder = false
-                                    Toast.makeText(ctx, "\"${state.dir.name}\" adicionada ao Início", Toast.LENGTH_SHORT).show()
+                                    state.pickingLibrary = false
                                     state.goHome()
                                 },
-                                onCancel = { state.pickingFolder = false; state.goHome() },
+                                onCancel = { state.pickingFolder = false; state.pickingLibrary = false; state.goHome() },
                             )
                         }
                     }
@@ -1617,6 +1658,20 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                 onDismiss = { trashOpen = false },
             )
         }
+        if (libraryOpen) {
+            LibraryDialog(
+                state = state,
+                volumes = volumes,
+                onAddFolder = {
+                    libraryOpen = false
+                    state.pickingLibrary = true
+                    state.pickingFolder = true
+                    state.navigate(volumes.first().dir)
+                },
+                onShowExcluded = { libraryOpen = false; excludedOpen = true },
+                onDismiss = { libraryOpen = false },
+            )
+        }
         if (excludedOpen) {
             ExcludedDialog(
                 onBringBack = { bringBack(it) },
@@ -1755,7 +1810,17 @@ private fun ActionsDialog(
                         state.togglePin(e.path); onDismiss()
                     }
                 }
-                if (onExclude != null && !storageRoot) ActionRow("Tirar do app (não apaga do aparelho)") { onExclude() }
+                // Biblioteca (o que entra na busca): pôr pasta de fora; tirar uma pasta da lista.
+                if (e.kind == Kind.DIR) {
+                    if (e.path in state.library) {
+                        ActionRow("Tirar da biblioteca (sai da busca; não apaga nada)") { state.removeLibrary(e.path); onDismiss() }
+                    } else if (!state.inLibrary(e.path)) {
+                        ActionRow("Pôr na biblioteca (entra na busca)") { state.addLibrary(e.path); onDismiss() }
+                    }
+                }
+                if (onExclude != null && !storageRoot && state.inLibrary(e.path) && e.path !in state.library) {
+                    ActionRow("Tirar do app (não apaga do aparelho)") { onExclude() }
+                }
                 HorizontalDivider()
                 if (onPreview != null) ActionRow("Pré-visualizar") { onPreview() }
                 if (onMove != null && !storageRoot) ActionRow("Mover para…") { onMove() }
@@ -1821,12 +1886,12 @@ private fun SearchField(state: ExplorerState) {
 }
 
 @Composable
-private fun SearchInfo(state: ExplorerState, roots: List<File>) {
+private fun SearchInfo(state: ExplorerState, roots: List<File>, onLibrary: () -> Unit) {
     val n = state.indexing
     val where = when {
-        state.pinned.isEmpty() -> "memória interna"
+        state.library.isEmpty() -> "todo o armazenamento"
         roots.size == 1 -> roots[0].name
-        else -> "${roots.size} pastas do Início"
+        else -> "${roots.size} pastas da biblioteca"
     }
     val text = when {
         n != null -> "Indexando $where… $n arquivos"
@@ -1843,6 +1908,7 @@ private fun SearchInfo(state: ExplorerState, roots: List<File>) {
                 modifier = Modifier.weight(1f),
             )
             // Liga/desliga a busca por palavra inteira (fica guardado).
+            androidx.compose.material3.TextButton(onClick = onLibrary) { Text("Biblioteca…") }
             androidx.compose.material3.FilterChip(
                 selected = state.searchWhole,
                 onClick = { state.updateSearchWhole(!state.searchWhole) },
@@ -2738,7 +2804,8 @@ private fun PickFolderBar(state: ExplorerState, volumes: List<Volume>, onAdd: ()
     Surface(color = MaterialTheme.colorScheme.secondaryContainer) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(
-                "Entre na pasta que quer no Início e toque em Adicionar.",
+                if (state.pickingLibrary) "Entre na pasta que quer na biblioteca (busca) e toque em Adicionar."
+                else "Entre na pasta que quer no Início e toque em Adicionar.",
                 style = MaterialTheme.typography.labelMedium,
             )
             Row(
