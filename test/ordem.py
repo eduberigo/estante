@@ -118,6 +118,8 @@ def order_of(names):
 
 
 def sort_by(what, label):
+    sh(f"input swipe {W // 2} {H // 3} {W // 2} {H - 100} 200"); time.sleep(0.6)
+    sh(f"input swipe {W // 2} {H // 3} {W // 2} {H - 100} 200"); time.sleep(1)
     if not tap(f"Ordenar {what}", exact=True):
         # o botão está no título da seção: rola até ele
         for _ in range(6):
