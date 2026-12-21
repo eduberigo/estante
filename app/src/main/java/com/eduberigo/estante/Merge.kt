@@ -101,7 +101,16 @@ fun MergePdfDialog(paths: List<String>, lib: Library, onCreated: (File) -> Unit,
         )
     }
     val docs = remember { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Estante") }
-    var dest by remember { mutableIntStateOf(0) }
+    val destOptions = remember {
+        LastSaveDir.withLast(
+            ctx,
+            listOfNotNull(
+                first?.parentFile?.let { "Pasta do primeiro arquivo (${it.name})" to it },
+                "Documentos/Estante" to docs,
+            ),
+        )
+    }
+    var dest by remember { mutableIntStateOf(destOptions.second) }
     val autoCrop = remember { Prefs(ctx).autoCrop }
     var withNotes by remember { mutableStateOf(true) }
     var withCrops by remember { mutableStateOf(true) }
@@ -181,10 +190,7 @@ fun MergePdfDialog(paths: List<String>, lib: Library, onCreated: (File) -> Unit,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Text("Salvar em", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                val options = listOfNotNull(
-                    first?.parentFile?.let { "Pasta do primeiro arquivo (${it.name})" to it },
-                    "Documentos/Estante" to docs,
-                )
+                val options = destOptions.first
                 options.forEachIndexed { i, (label, _) ->
                     Row(
                         Modifier.fillMaxWidth().clickable { dest = i },
@@ -221,6 +227,7 @@ fun MergePdfDialog(paths: List<String>, lib: Library, onCreated: (File) -> Unit,
                                         Flatten.Opts(withNotes, withCrops, withLook, autoCrop),
                                     )
                                     skipped = r.skipped
+                                    LastSaveDir.set(ctx, dir)
                                     created = out
                                     onCreated(out)
                                 } catch (e: Throwable) {

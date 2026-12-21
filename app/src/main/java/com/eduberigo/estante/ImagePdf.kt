@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,6 +43,33 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+/**
+ * Última pasta onde um PDF novo foi salvo (Salvar páginas como PDF / Juntar em um PDF).
+ * Da próxima vez ela já vem marcada.
+ */
+object LastSaveDir {
+    private const val KEY = "pdfUltimaPasta"
+
+    fun get(ctx: android.content.Context): File? =
+        ctx.getSharedPreferences("estante", android.content.Context.MODE_PRIVATE)
+            .getString(KEY, null)?.let(::File)?.takeIf { it.isDirectory }
+
+    fun set(ctx: android.content.Context, dir: File) {
+        ctx.getSharedPreferences("estante", android.content.Context.MODE_PRIVATE)
+            .edit().putString(KEY, dir.absolutePath).apply()
+    }
+
+    /** Põe a última pasta usada na lista (em cima, se ainda não estiver) e diz qual opção marcar. */
+    fun withLast(ctx: android.content.Context, options: List<Pair<String, File>>): Pair<List<Pair<String, File>>, Int> {
+        val last = get(ctx) ?: return options to 0
+        val i = options.indexOfFirst { it.second.absolutePath == last.absolutePath }
+        if (i >= 0) {
+            return options.mapIndexed { k, o -> if (k == i) "${o.first}  (último usado)" to o.second else o } to i
+        }
+        return (listOf("Último local usado: ${last.absolutePath.substringAfter("/0/")}" to last) + options) to 0
+    }
+}
 
 /**
  * Salvar um trecho das imagens de um songbook (ex.: páginas 3 a 5) como um PDF novo.
@@ -63,7 +91,7 @@ fun SaveImagesPdfDialog(files: List<File>, current: Int, lib: Library, onDismiss
     var addTo by remember { mutableStateOf(false) }
 
     // Destinos: pastas com o nome do artista (achadas nas pastas do Início), a pasta das imagens, Documentos/Estante.
-    val options by produceState(emptyList<Pair<String, File>>(), songbook) {
+    val loaded by produceState(emptyList<Pair<String, File>>() to 0, songbook) {
         value = withContext(Dispatchers.Default) {
             val cands = mutableSetOf(songbook)
             songbook.split(" - ", " – ").map { it.trim() }.filter { it.isNotEmpty() }.forEach { cands.add(it) }
@@ -78,9 +106,11 @@ fun SaveImagesPdfDialog(files: List<File>, current: Int, lib: Library, onDismiss
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Estante"
                 )
             )
-            out
+            LastSaveDir.withLast(ctx, out)
         }
     }
+    val options = loaded.first
+    LaunchedEffect(loaded) { choice = loaded.second }
 
     if (addTo && saved != null) {
         AddToSetlistDialog(lib, listOf(saved!!.absolutePath)) { addTo = false; onDismiss() }
@@ -196,6 +226,7 @@ fun SaveImagesPdfDialog(files: List<File>, current: Int, lib: Library, onDismiss
                                     dir.mkdirs()
                                     val out = Export.unique(dir, name, "pdf")
                                     Export.imagesToPdf(pages, out)
+                                    LastSaveDir.set(ctx, dir)
                                     saved = out
                                 } catch (e: Throwable) {
                                     Toast.makeText(ctx, "Erro ao salvar: ${e.message}", Toast.LENGTH_LONG).show()
