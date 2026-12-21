@@ -253,7 +253,28 @@ def tap_near(label, row_text):
     return True
 
 
+_dump0 = dump
+
+
+def dump():
+    """Igual, mas fecha o aviso "… isn't responding" do emulador (toca em Wait) se aparecer."""
+    for _ in range(3):
+        r = _dump0()
+        if r is None:
+            return r
+        n = next((x for x in r.iter("node") if "isn't responding" in (x.get("text") or "")), None)
+        if n is None:
+            return r
+        w = next((x for x in r.iter("node") if (x.get("text") or "") == "Wait"), None)
+        if w is None:
+            return r
+        x, y = center(w)
+        sh(f"input tap {x} {y}"); time.sleep(2)
+    return _dump0()
+
+
 print("==== BIBLIOTECA")
+time.sleep(15)   # emulador ainda acomodando depois de ligar
 D = f"{A}/OutraBiblio"
 sh(f'mkdir -p "{D}"; cp "{P}" "{D}/Fora Teste - X.pdf"')
 sh(f"am force-stop {PKG}")
