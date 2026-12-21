@@ -36,6 +36,20 @@ class Library(ctx: Context) {
     var setlists by mutableStateOf(loadSetlists())
         private set
 
+    init {
+        Order.init(ctx)
+    }
+
+    /** Pastas de setlists na ordem escolhida (mesmo modo dos setlists). */
+    fun sortedFolders(): List<String> = Order.sort(
+        Order.SET_FOLDERS, folders(), { it }, { it }, Order.mode(Order.SETS),
+        used = { f -> setlists.filter { it.folder == f }.maxOfOrNull { Order.usedAt(Order.SETS, it.id) } ?: 0L },
+    )
+
+    /** Setlists de uma pasta (null = sem pasta), na ordem escolhida. */
+    fun sortedIn(folder: String?): List<Setlist> =
+        Order.sort(Order.SETS, setlists.filter { it.folder == folder }, { it.id }, { it.name })
+
     // ---------- pastas de setlists (só organização; nenhum arquivo muda) ----------
     private val folderFile = File(ctx.filesDir, "setlist-pastas.json")
 
@@ -61,6 +75,7 @@ class Library(ctx: Context) {
         if (n.isEmpty() || n == old) return
         setFolders = (setFolders.map { if (it == old) n else it } + if (old !in setFolders) listOf(n) else emptyList()).distinct()
         saveFolders()
+        Order.rename(Order.SET_FOLDERS, old, n)
         setlists = setlists.map { if (it.folder == old) it.copy(folder = n) else it }
         saveSetlists()
     }

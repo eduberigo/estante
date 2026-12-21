@@ -48,6 +48,7 @@ object AppBackup {
         File(ctx.filesDir, "classificacao.json").takeIf { it.exists() }?.let { out.add("classificacao.json" to it) }
         File(ctx.filesDir, "fora-do-app.txt").takeIf { it.exists() }?.let { out.add("fora-do-app.txt" to it) }
         File(ctx.filesDir, "setlist-trocas.json").takeIf { it.exists() }?.let { out.add("setlist-trocas.json" to it) }
+        File(ctx.filesDir, "ordens.json").takeIf { it.exists() }?.let { out.add("ordens.json" to it) }
         AnnStore.allFiles(ctx).forEach { out.add("anotacoes/${it.name}" to it) }
         File(ctx.dataDir, "shared_prefs/estante.xml").takeIf { it.exists() }?.let { out.add("prefs/estante.xml" to it) }
         return out
@@ -90,7 +91,7 @@ object AppBackup {
                 if (e.isDirectory || !e.name.startsWith(prefix)) continue
                 val rel = e.name.removePrefix(prefix)
                 val dst = when {
-                    rel in setOf("setlists.json", "setlist-pastas.json", "historico.tsv", "abertos.tsv", "periodos.json", "unificar.json", "unificar-setlists.json", "classificacao.json", "fora-do-app.txt", "setlist-trocas.json") ->
+                    rel in setOf("setlists.json", "setlist-pastas.json", "historico.tsv", "abertos.tsv", "periodos.json", "unificar.json", "unificar-setlists.json", "classificacao.json", "fora-do-app.txt", "setlist-trocas.json", "ordens.json") ->
                         File(ctx.filesDir, rel)
                     rel.startsWith("anotacoes/") && !rel.contains("..") -> File(annDir, rel.removePrefix("anotacoes/"))
                     rel == "prefs/estante.xml" -> File(ctx.dataDir, "shared_prefs/estante.xml")

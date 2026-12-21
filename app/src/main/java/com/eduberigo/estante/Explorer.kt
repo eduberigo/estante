@@ -396,6 +396,7 @@ class ExplorerState(private val prefs: Prefs) {
     fun openSet(id: String) {
         selected = null
         openSetlist = id
+        Order.markUsed(Order.SETS, id)
         browse = null
         ratingView = null
         recentView = false
@@ -431,6 +432,9 @@ class ExplorerState(private val prefs: Prefs) {
         selected = null
         if (to.absolutePath != dir.absolutePath) folderFilter = null
         dir = to
+        // "Usadas por último" das pastas do Início: entrar nela ou numa pasta de dentro conta.
+        val p = to.absolutePath
+        pinned.filter { p == it || p.startsWith("$it/") }.forEach { Order.markUsed(Order.PINNED, it) }
         atHome = false
         openSetlist = null
         browse = null

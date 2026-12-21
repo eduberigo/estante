@@ -67,7 +67,8 @@ object LastSaveDir {
         if (i >= 0) {
             return options.mapIndexed { k, o -> if (k == i) "${o.first}  (último usado)" to o.second else o } to i
         }
-        return (listOf("Último local usado: ${last.absolutePath.substringAfter("/0/")}" to last) + options) to 0
+        val shown = last.absolutePath.removePrefix("/storage/emulated/0/").removePrefix("/sdcard/")
+        return (listOf("Último local usado: $shown" to last) + options) to 0
     }
 }
 

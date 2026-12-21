@@ -425,12 +425,12 @@ fun SetlistPicker(
                 // Barra discreta à direita: mostra que há mais para baixo.
                 Column(Modifier.heightIn(max = 440.dp).scrollBar(listScroll).verticalScroll(listScroll)) {
                     if (folder == null) {
-                        lib.folders().forEach { f ->
+                        lib.sortedFolders().forEach { f ->
                             val n = lib.setlists.count { it.folder == f && it.id != excludeId }
                             PickerRow(R.drawable.ic_folder, f, "$n setlist${if (n == 1) "" else "s"} ›") { folder = f }
                         }
                     }
-                    val list = lib.setlists.filter { it.folder == folder && it.id != excludeId }
+                    val list = lib.sortedIn(folder).filter { it.id != excludeId }
                     if (list.isEmpty() && (folder != null || lib.folders().isEmpty())) {
                         Text(
                             if (folder != null) "Pasta vazia. Use \"+ Novo setlist aqui\"." else "Nenhum setlist ainda.",
@@ -734,7 +734,7 @@ fun SetlistFolderDialog(lib: Library, ids: List<String>, title: String, onDismis
                 ActionRow("+ Nova pasta…") { creating = true }
                 HorizontalDivider()
                 ActionRow((if (current == null) "● " else "○ ") + "Sem pasta") { choose(null) }
-                lib.folders().forEach { f ->
+                lib.sortedFolders().forEach { f ->
                     val n = lib.setlists.count { it.folder == f }
                     ActionRow((if (current == f) "● " else "○ ") + "$f  ($n)") { choose(f) }
                 }

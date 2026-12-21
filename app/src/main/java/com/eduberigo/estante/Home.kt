@@ -162,6 +162,9 @@ internal fun HomeContent(
     var newFolder by remember { mutableStateOf(false) }
     var folderMenu by remember { mutableStateOf<String?>(null) }
     var moveSetlist by remember { mutableStateOf<Setlist?>(null) }
+    // ⇅ Ordenar: qual lista (Order.SETS / Order.PINNED) e se está arrumando a ordem livre.
+    var sortOpen by remember { mutableStateOf<String?>(null) }
+    var arrange by remember { mutableStateOf<String?>(null) }
     // A seleção de setlists vale só no Início.
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { state.setSel = emptySet() } }
     val autos = remember(lib.history) { lib.autoSetlists() }
@@ -240,13 +243,14 @@ internal fun HomeContent(
                         HomeHeader(
                             title, lib.setlists.size, collapsed, { state.toggleCollapsed(sec) }, "+ Novo", onNewSetlist,
                             action2 = "+ Pasta", onAction2 = { newFolder = true },
+                            onSort = if (lib.setlists.size + lib.folders().size > 1) ({ sortOpen = Order.SETS }) else null,
                         )
                     }
                     if (SetlistRepair.missing.isNotEmpty() || SetlistRepair.swaps.isNotEmpty()) {
                         full("h-sets-repair") { RepairNotice { state.repairOpen = true } }
                     }
                     if (collapsed) continue
-                    val folders = lib.folders()
+                    val folders = lib.sortedFolders()
                     if (lib.setlists.isEmpty() && folders.isEmpty()) {
                         full("e-sets") { HintText("Nenhum setlist ainda. Toque em \"+ Novo\". Para organizar, crie pastas em \"+ Pasta\".") }
                     }
@@ -269,7 +273,7 @@ internal fun HomeContent(
                     }
                     // Pastas de setlists: cada uma recolhe/abre; segurar (ou ⋮) para renomear/apagar.
                     folders.forEach { f ->
-                        val inside = lib.setlists.filter { it.folder == f }
+                        val inside = lib.sortedIn(f)
                         val key = "sf:$f"
                         val fc = key in state.homeCollapsed
                         full("hf:$f") {
@@ -280,7 +284,7 @@ internal fun HomeContent(
                             inside.forEach { setTile(it) }
                         }
                     }
-                    val loose = lib.setlists.filter { it.folder == null }
+                    val loose = lib.sortedIn(null)
                     if (folders.isNotEmpty() && loose.isNotEmpty()) {
                         full("hf-none") {
                             Text(
@@ -381,7 +385,10 @@ internal fun HomeContent(
                 }
                 "folders" -> {
                     full("h-folders") {
-                        HomeHeader(title, pinned.size, collapsed, { state.toggleCollapsed(sec) }, "+ Adicionar", onAddFolder)
+                        HomeHeader(
+                            title, pinned.size, collapsed, { state.toggleCollapsed(sec) }, "+ Adicionar", onAddFolder,
+                            onSort = if (pinned.size > 1) ({ sortOpen = Order.PINNED }) else null,
+                        )
                     }
                     if (collapsed) continue
                     if (pinned.isEmpty()) full("e-folders") {
@@ -391,7 +398,7 @@ internal fun HomeContent(
                         )
                     }
                     // Só o nome da pasta (sem a pasta-mãe).
-                    fileTile("p:", pinned.map { it to null })
+                    fileTile("p:", Order.sort(Order.PINNED, pinned, { it.path }, { it.file.name }).map { it to null })
                 }
             }
         }
@@ -409,6 +416,17 @@ internal fun HomeContent(
         }
     }
     folderMenu?.let { f -> SetlistFolderMenu(lib, f) { folderMenu = null } }
+    sortOpen?.let { list ->
+        SortDialog(
+            if (list == Order.SETS) "setlists" else "pastas do Início", list,
+            onArrange = { arrange = list; sortOpen = null },
+            onDismiss = { sortOpen = null },
+        )
+    }
+    when (arrange) {
+        Order.SETS -> ArrangeSetlistsDialog(lib) { arrange = null }
+        Order.PINNED -> ArrangePinnedDialog(pinned) { arrange = null }
+    }
     moveSetlist?.let { sl -> SetlistFolderDialog(lib, listOf(sl.id), sl.name) { moveSetlist = null } }
 }
 
@@ -451,6 +469,7 @@ private fun HomeHeader(
     onAction2: (() -> Unit)? = null,
     onTitle: (() -> Unit)? = null,
     actionWhenCollapsed: Boolean = false,
+    onSort: (() -> Unit)? = null,
 ) {
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -487,6 +506,7 @@ private fun HomeHeader(
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onTitle).padding(vertical = 10.dp, horizontal = 4.dp),
             )
         }
+        if (onSort != null && !collapsed) SortButton(title, onSort)
         if (action2 != null && onAction2 != null && (!collapsed || actionWhenCollapsed)) {
             TextButton(onClick = onAction2) { Text(action2) }
         }

@@ -338,6 +338,7 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
         if (activity.intent?.getBooleanExtra("limpar", false) == true) {
             ctx.getSharedPreferences("estante", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         }
+        Order.init(ctx)
         Prefs(ctx)
     }
     val explorer = remember {
