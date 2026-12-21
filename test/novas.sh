@@ -26,3 +26,4 @@ python3 -u test/pedal.py 2>&1 | tee out/pedal.txt
 python3 -u test/busca.py 2>&1 | tee out/busca.txt
 python3 -u test/novas9.py 2>&1 | tee out/novas9.txt
 python3 -u test/pastas.py 2>&1 | tee out/pastas.txt
+python3 -u test/biblioteca.py 2>&1 | tee out/biblioteca.txt
