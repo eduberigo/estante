@@ -182,6 +182,10 @@ if n is not None:
     x, y = center(n); sh(f"input swipe {x} {y} {x} {y} 900"); time.sleep(2)
 tap("UltimaB")
 tap("Opções")
+for _ in range(6):
+    if node(dump(), "Juntar em um PDF") is not None:
+        break
+    sh(f"input swipe {W // 2} {H * 2 // 3} {W // 2} {H // 3} 400"); time.sleep(1)
 tap("Juntar em um PDF")
 t = texts()
 line = radio_line(t, "Último local usado")

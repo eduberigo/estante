@@ -80,7 +80,9 @@ def menu(item):
             b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
             if b[3] - b[1] > 10:
                 return tap(item)
-        a = node(r, "Atualizar", exact=True) or node(r, "Lixeira…", exact=True)
+        cands = [x for x in (node(r, "Atualizar", exact=True), node(r, "Lixeira…", exact=True), node(r, "Texto", exact=True),
+                             node(r, "Recorte automático"), node(r, "Modo estudo"), node(r, "Virada de página")) if x is not None]
+        a = max(cands, key=lambda x: center(x)[1]) if cands else None
         if a is None:
             break
         x, y = center(a)
@@ -211,6 +213,13 @@ def find_scroll(text, exact=True, tries=8):
     return node(dump(), text, exact) is not None
 
 
+def to_bottom():
+    """Vai para o fim do Início (a seção Pastas é a última)."""
+    for _ in range(8):
+        sh(f"input swipe {W // 2} {H * 4 // 5} {W // 2} {H // 5} 120"); time.sleep(0.5)
+    time.sleep(1)
+
+
 def tap_scroll(text, exact=True, wait=2.0):
     if find_scroll(text, exact):
         return tap(text, exact, wait)
@@ -237,6 +246,7 @@ tap("+ Início", exact=True, wait=1.5)
 check("depois de tocar: 'No Início ✓'", any(v == "No Início ✓" for v in texts()))
 tap("Início", exact=True, wait=2)
 scroll_top()
+to_bottom()
 check("a pasta específica aparece no Início", find_scroll("Casamentos", tries=10))
 
 long_tap("Casamentos", exact=True, wait=1.5)
@@ -245,6 +255,7 @@ i_rem = next((i for i, v in enumerate(t) if v.startswith("Remover do Início (n�
 i_del = next((i for i, v in enumerate(t) if v.startswith("Apagar a pasta do aparelho")), 99)
 check("opções da pasta: 'Remover do Início (não apaga nada)' vem antes de apagar", 0 <= i_rem < i_del, f"{i_rem} < {i_del}")
 tap("Remover do Início", wait=1.5)
+to_bottom()
 check("Remover do Início: some do Início", not find_scroll("Casamentos", tries=6))
 check("…e nada foi apagado", "Perfect" in sh(f'ls "{C}"'))
 
@@ -252,6 +263,7 @@ check("…e nada foi apagado", "Perfect" in sh(f'ls "{C}"'))
 sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "/storage/emulated/0"'); time.sleep(7)
 scroll_top()
+to_bottom()
 find_scroll("0", tries=10)
 long_tap("0", exact=True, wait=1.5)
 t = texts()

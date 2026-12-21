@@ -80,7 +80,9 @@ def menu(item):
             b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
             if b[3] - b[1] > 10:
                 return tap(item)
-        a = node(r, "Atualizar", exact=True) or node(r, "Lixeira…", exact=True)
+        cands = [x for x in (node(r, "Atualizar", exact=True), node(r, "Lixeira…", exact=True), node(r, "Texto", exact=True),
+                             node(r, "Recorte automático"), node(r, "Modo estudo"), node(r, "Virada de página")) if x is not None]
+        a = max(cands, key=lambda x: center(x)[1]) if cands else None
         if a is None:
             break
         x, y = center(a)
@@ -246,6 +248,9 @@ scroll_to("Set A")
 long_tap("Set A", exact=True, wait=1.5)
 check("segurar um setlist: começa a seleção", bar_title() == "1 setlist", bar_title())
 ck, bx = checked_boxes()
+if ck == 0:   # a barra de seleção empurrou a lista: procura o Set A de novo
+    scroll_top(); scroll_to("Set A")
+    ck, bx = checked_boxes()
 check("caixinhas aparecem nos setlists", bx >= 2 and ck == 1, f"{ck}/{bx}")
 find_scroll("Set B")
 tap("Set B", exact=True, wait=1.2)

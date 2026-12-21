@@ -80,7 +80,9 @@ def menu(item):
             b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
             if b[3] - b[1] > 10:
                 return tap(item)
-        a = node(r, "Atualizar", exact=True) or node(r, "Lixeira…", exact=True)
+        cands = [x for x in (node(r, "Atualizar", exact=True), node(r, "Lixeira…", exact=True), node(r, "Texto", exact=True),
+                             node(r, "Recorte automático"), node(r, "Modo estudo"), node(r, "Virada de página")) if x is not None]
+        a = max(cands, key=lambda x: center(x)[1]) if cands else None
         if a is None:
             break
         x, y = center(a)
