@@ -18,7 +18,7 @@ def sh(c):
     return adb("shell", c)
 
 
-def dump():
+def _dump0():
     for _ in range(3):
         x = adb("exec-out", "uiautomator", "dump", "/dev/tty", timeout=30)
         i, j = x.find("<?xml"), x.rfind("</hierarchy>")
@@ -29,6 +29,21 @@ def dump():
                 pass
         time.sleep(1)
     return None
+
+
+def dump():
+    """Igual, mas fecha o aviso "… isn't responding" do emulador (toca em Wait) se aparecer."""
+    for _ in range(3):
+        r = _dump0()
+        if r is None:
+            return r
+        anr = any("isn't responding" in (n.get("text") or "") for n in r.iter("node"))
+        w = next((n for n in r.iter("node") if (n.get("text") or "") == "Wait"), None)
+        if not anr or w is None:
+            return r
+        b = [int(v) for v in re.findall(r"\d+", w.get("bounds"))]
+        sh(f"input tap {(b[0] + b[2]) // 2} {(b[1] + b[3]) // 2}"); time.sleep(2)
+    return _dump0()
 
 
 def texts(r):
@@ -106,7 +121,14 @@ W, H = int(m.group(1)), int(m.group(2))
 
 print("==== NOVAS FUNCOES")
 # 1) Estrelas na lista da pasta
+time.sleep(15)   # emulador ainda acomodando depois de ligar
 start(f'--es pasta "{A}/Casamentos"')
+_t = texts(dump())
+if not any(v == "Ver em lista" for v in _t):
+    print("   tela no começo:", _t[:15])
+    print("   foco:", sh("dumpsys window | grep -m1 mCurrentFocus").strip())
+    time.sleep(10)
+    start(f'--es pasta "{A}/Casamentos"')
 tap("Ver em lista")
 r = dump()
 rows = [n for n in r.iter("node") if (n.get("content-desc") or "") == "4 estrelas"] if r is not None else []
