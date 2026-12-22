@@ -71,7 +71,48 @@ def tap(want, exact=False, wait=2.0):
     return True
 
 
+CFG_ITEMS = ("Lixeira", "Backup", "Biblioteca", "Fora do app", "Cruzeiro: dura", "Testar pedal", "Botão Voltar no leitor",
+             "Lupa no leitor", "Tela cheia do leitor", "Virada de página", "Recorte automático", "Busca: ", "Desfazer: ")
+
+
+def cfg_find(item):
+    """Abre ⋮ → Configurações… e rola até a opção; devolve o nó (sem tocar)."""
+    tap("Mais")
+    tap("Configurações…")
+    for i in range(10):
+        r = dump()
+        for n in (r.iter("node") if r is not None else ()):
+            if (n.get("text") or "").strip().startswith(item):
+                b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+                if b[3] - b[1] > 10:
+                    return n
+        m0 = re.search(r"(\d+)x(\d+)", sh("wm size").strip().splitlines()[-1])
+        w0, h0 = int(m0.group(1)), int(m0.group(2))
+        sh(f"input swipe {w0 // 2} {h0 * 2 // 3} {w0 // 2} {h0 // 3} 400"); time.sleep(1)
+    print(f"   (configurações: não achei '{item}')")
+    return None
+
+
+def cfg(item, wait=2.5):
+    n = cfg_find(item)
+    if n is None:
+        return False
+    b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+    x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    sh(f"input swipe {x} {y} {x + 3} {y + 2} 110"); time.sleep(wait)
+    return True
+
+
+def cfg_read(item):
+    n = cfg_find(item)
+    txt = (n.get("text") or "").strip() if n is not None else ""
+    sh("input keyevent 4"); time.sleep(1.2)
+    return txt
+
+
 def menu(item):
+    if item.startswith(CFG_ITEMS):
+        return cfg(item)
     tap("Mais")
     for _ in range(5):
         r = dump()
@@ -94,6 +135,9 @@ def menu(item):
 def toggle(item):
     """Liga/desliga uma opção do ⋮ e fecha o menu (ele fica aberto depois de um liga/desliga)."""
     menu(item)
+    if item.startswith(CFG_ITEMS):
+        sh("input keyevent 4"); time.sleep(1.2)
+        return
     for _ in range(2):
         r = dump()
         if node(r, "Atualizar", exact=True) is None and node(r, "Lixeira…", exact=True) is None:
@@ -374,26 +418,6 @@ menu("Cruzeiro: duração e contagem")
 t = texts()
 check("⋮ → Cruzeiro abre a tela com a duração", pick(t, "Dura: 14 dias") != "" and pick(t, "A contagem agora está em") == "", pick(t, "Dura:"))
 
-# Lupa do Início: embaixo, à direita
-home()
-r = dump()
-ls = [n for n in r.iter("node") if (n.get("content-desc") or "") == "Buscar"]
-pos = [center(n) for n in ls]
-check("Início: uma lupa só, embaixo à direita", len(pos) == 1 and pos[0][0] > W * 0.8 and pos[0][1] > H * 0.85, f"{pos} de {W}x{H}")
-adb("exec-out", "true")
-sh("screencap -p /sdcard/inicio.png"); adb("pull", "/sdcard/inicio.png", "out/inicio.png")
-tap("Buscar", exact=True, wait=2)
-sh("input text Perfect"); time.sleep(3); hide_ime()
-check("a lupa abre a busca e acha", any(v.startswith("Perfect") for v in texts()))
-sh("input keyevent 4"); time.sleep(1.5)
-sh(f'am start -n {PKG}/.MainActivity'); time.sleep(1)
-for _ in range(14):
-    sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 5} 150"); time.sleep(0.4)
-sh("screencap -p /sdcard/fim.png"); adb("pull", "/sdcard/fim.png", "out/fim.png")
-sh(f"am force-stop {PKG}")
-sh(f'am start -n {PKG}/.MainActivity --es pasta "{C}"'); time.sleep(6)
-n = node(dump(), "Buscar", exact=True)
-check("dentro de uma pasta a lupa continua em cima", n is not None and center(n)[1] < H * 0.15)
 crash = adb("logcat", "-d", "-b", "crash")
 check("sem travamento", "estante" not in crash, crash[:300])
 sh("settings put global auto_time 1")

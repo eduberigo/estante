@@ -223,7 +223,7 @@ internal fun HomeContent(
         columns = columns,
         state = gs,
         // Embaixo sobra espaço para a lupa não cobrir o último item.
-        contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 88.dp),
+        contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = SearchSpace),
         modifier = Modifier.fillMaxSize(),
     ) {
         for (sec in state.homeOrder) {
@@ -654,7 +654,7 @@ internal fun RecentContent(
             1 -> GridCells.Fixed(1)
             else -> GridCells.Adaptive(ColumnWidth)
         },
-        contentPadding = PaddingValues(6.dp),
+        contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = SearchSpace),
         modifier = Modifier.fillMaxSize(),
     ) {
         days.forEach { (time, list) ->

@@ -89,6 +89,45 @@ def delete_garota():
     tap("Apagar", exact=True, wait=3)
 
 
+CFG_ITEMS = ("Lixeira", "Backup", "Biblioteca", "Fora do app", "Cruzeiro: dura", "Testar pedal", "Botão Voltar no leitor",
+             "Lupa no leitor", "Tela cheia do leitor", "Virada de página", "Recorte automático", "Busca: ", "Desfazer: ")
+
+
+def cfg_find(item):
+    """Abre ⋮ → Configurações… e rola até a opção; devolve o nó (sem tocar)."""
+    tap("Mais")
+    tap("Configurações…")
+    for i in range(10):
+        r = dump()
+        for n in (r.iter("node") if r is not None else ()):
+            if (n.get("text") or "").strip().startswith(item):
+                b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+                if b[3] - b[1] > 10:
+                    return n
+        m0 = re.search(r"(\d+)x(\d+)", sh("wm size").strip().splitlines()[-1])
+        w0, h0 = int(m0.group(1)), int(m0.group(2))
+        sh(f"input swipe {w0 // 2} {h0 * 2 // 3} {w0 // 2} {h0 // 3} 400"); time.sleep(1)
+    print(f"   (configurações: não achei '{item}')")
+    return None
+
+
+def cfg(item, wait=2.5):
+    n = cfg_find(item)
+    if n is None:
+        return False
+    b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+    x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    sh(f"input swipe {x} {y} {x + 3} {y + 2} 110"); time.sleep(wait)
+    return True
+
+
+def cfg_read(item):
+    n = cfg_find(item)
+    txt = (n.get("text") or "").strip() if n is not None else ""
+    sh("input keyevent 4"); time.sleep(1.2)
+    return txt
+
+
 # 1) apagar e desfazer pelo aviso
 delete_garota()
 check("apagar manda para a lixeira", G not in ls())
@@ -99,16 +138,12 @@ check("Desfazer traz o arquivo de volta", G in ls())
 # 2) apagar e desfazer pelo menu ⋮
 delete_garota()
 time.sleep(1)
-tap("Mais")
-t = texts()
-check("menu tem Desfazer: apagar", any(v.startswith("Desfazer: apagar") for v in t))
-tap("Desfazer: apagar", wait=3)
+check("Configurações têm Desfazer: apagar", cfg("Desfazer: apagar", wait=3))
 check("Desfazer pelo menu traz de volta", G in ls())
 
 # 3) apagar e restaurar pela Lixeira
 delete_garota()
-tap("Mais")
-tap("Lixeira…", exact=True, wait=3)
+cfg("Lixeira…", wait=3)
 t = texts()
 check("Lixeira mostra o arquivo e de onde veio", any(G in v for v in t) and any("Casamentos" in v and v.startswith("de:") for v in t), str([v for v in t if v.startswith("de:")][:2]))
 tap("Restaurar", exact=True, wait=3)
@@ -128,8 +163,7 @@ check("Desfazer a cópia tira a cópia", "(2).pdf" not in c)
 
 # 5) apagar de vez
 delete_garota()
-tap("Mais")
-tap("Lixeira…", exact=True, wait=3)
+cfg("Lixeira…", wait=3)
 tap("Apagar de vez", exact=True)
 tap("Apagar de vez", exact=True, wait=3)
 t = texts()

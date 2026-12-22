@@ -251,6 +251,11 @@ class Prefs(ctx: Context) {
         set(v) { sp.edit().putInt("pageAnim", v).apply() }
 
     /** Botão "voltar" discreto sempre visível no leitor (para quando o gesto da borda não responde). */
+    /** Lupa no leitor: buscar outra música sem voltar antes. */
+    var readerSearchButton: Boolean
+        get() = sp.getBoolean("readerSearchButton", true)
+        set(v) { sp.edit().putBoolean("readerSearchButton", v).apply() }
+
     var readerBackButton: Boolean
         get() = sp.getBoolean("readerBackButton", true)
         set(v) { sp.edit().putBoolean("readerBackButton", v).apply() }
@@ -449,6 +454,7 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
                         autoCrop = explorer.autoCrop,
                         onAutoCrop = { explorer.updateAutoCrop(it) },
                         onClose = { reading = null },
+                        onSearch = { reading = null; explorer.newSearch() },
                     )
                 }
             }

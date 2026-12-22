@@ -185,6 +185,7 @@ fun SetlistContent(
         } else if (!ordering && state.viewMode != 1) {
             // Miniaturas ou lista lado a lado (o modo "Ordenar" usa sempre a lista simples).
             androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = SearchSpace),
                 columns = if (state.viewMode == 0) {
                     androidx.compose.foundation.lazy.grid.GridCells.Adaptive(gridMinDp(state.thumbSize))
                 } else {
@@ -222,7 +223,7 @@ fun SetlistContent(
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = SearchSpace)) {
                 items(shownIdx.size, key = { "${shownIdx[it]}:${ents[shownIdx[it]].path}" }) { n ->
                     val i = shownIdx[n]
                     val e = ents[i]

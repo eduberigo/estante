@@ -45,6 +45,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -145,9 +146,11 @@ fun ReaderScreen(
     autoCrop: Boolean,
     onAutoCrop: (Boolean) -> Unit,
     onClose: () -> Unit,
+    onSearch: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val activity = ctx as MainActivity
+    val searchButton = remember { Prefs(ctx).readerSearchButton }
     val backButton = remember { Prefs(ctx).readerBackButton }
     val nextSong by rememberUpdatedState(onNextSong)
     val prevSong by rememberUpdatedState(onPrevSong)
@@ -533,6 +536,9 @@ fun ReaderScreen(
                             Text("⏭", color = if (onNextSong != null) Color.White else Color.DarkGray, style = MaterialTheme.typography.titleLarge)
                         }
                     }
+                    IconButton(onClick = onSearch, modifier = Modifier.size(56.dp)) {
+                        Icon(Icons.Filled.Search, "Buscar outra música", tint = Color.White, modifier = Modifier.size(36.dp))
+                    }
                     // Modo estudo: liga/desliga aqui mesmo (não conta como tocada).
                     androidx.compose.material3.FilterChip(
                         selected = Study.on,
@@ -764,26 +770,22 @@ fun ReaderScreen(
             )
         }
 
-        // Botão Voltar discreto, sempre à mão (o gesto da borda às vezes não chega ao app).
-        if (backButton && !showBars && tool == null && !cropEdit) {
-            Box(
+        // Voltar e lupa discretos, sempre à mão (o gesto da borda às vezes não chega ao app).
+        if ((backButton || searchButton) && !showBars && tool == null && !cropEdit) {
+            Row(
                 Modifier
                     .align(Alignment.TopStart)
                     .statusBarsPadding()
                     .displayCutoutPadding()
-                    .padding(6.dp)
-                    .size(48.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
-                    .clickable { KeyLog.note("botão voltar do leitor"); onClose() }
-                    .semantics { contentDescription = "Voltar (leitor)" },
-                contentAlignment = Alignment.Center,
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack, null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier.size(26.dp),
-                )
+                if (backButton) {
+                    RoundReaderButton(48, 26, Icons.AutoMirrored.Filled.ArrowBack, "Voltar (leitor)") {
+                        KeyLog.note("botão voltar do leitor"); onClose()
+                    }
+                }
+                if (searchButton) RoundReaderButton(64, 38, Icons.Filled.Search, "Buscar outra música", onSearch)
             }
         }
 
@@ -1504,4 +1506,26 @@ private fun SongJump(text: String, modifier: Modifier, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     )
+}
+
+/** Botão redondo e translúcido por cima da partitura. */
+@Composable
+private fun RoundReaderButton(
+    size: Int,
+    icon: Int,
+    image: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(size.dp)
+            .clip(androidx.compose.foundation.shape.CircleShape)
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(image, null, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(icon.dp))
+    }
 }

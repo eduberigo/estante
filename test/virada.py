@@ -72,7 +72,48 @@ def tap(want, exact=False, wait=2.0):
     return True
 
 
+CFG_ITEMS = ("Lixeira", "Backup", "Biblioteca", "Fora do app", "Cruzeiro: dura", "Testar pedal", "Botão Voltar no leitor",
+             "Lupa no leitor", "Tela cheia do leitor", "Virada de página", "Recorte automático", "Busca: ", "Desfazer: ")
+
+
+def cfg_find(item):
+    """Abre ⋮ → Configurações… e rola até a opção; devolve o nó (sem tocar)."""
+    tap("Mais")
+    tap("Configurações…")
+    for i in range(10):
+        r = dump()
+        for n in (r.iter("node") if r is not None else ()):
+            if (n.get("text") or "").strip().startswith(item):
+                b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+                if b[3] - b[1] > 10:
+                    return n
+        m0 = re.search(r"(\d+)x(\d+)", sh("wm size").strip().splitlines()[-1])
+        w0, h0 = int(m0.group(1)), int(m0.group(2))
+        sh(f"input swipe {w0 // 2} {h0 * 2 // 3} {w0 // 2} {h0 // 3} 400"); time.sleep(1)
+    print(f"   (configurações: não achei '{item}')")
+    return None
+
+
+def cfg(item, wait=2.5):
+    n = cfg_find(item)
+    if n is None:
+        return False
+    b = [int(v) for v in re.findall(r"\d+", n.get("bounds"))]
+    x, y = (b[0] + b[2]) // 2, (b[1] + b[3]) // 2
+    sh(f"input swipe {x} {y} {x + 3} {y + 2} 110"); time.sleep(wait)
+    return True
+
+
+def cfg_read(item):
+    n = cfg_find(item)
+    txt = (n.get("text") or "").strip() if n is not None else ""
+    sh("input keyevent 4"); time.sleep(1.2)
+    return txt
+
+
 def menu(item):
+    if item.startswith(CFG_ITEMS):
+        return cfg(item)
     tap("Mais")
     for _ in range(5):
         r = dump()
@@ -95,6 +136,9 @@ def menu(item):
 def toggle(item):
     """Liga/desliga uma opção do ⋮ e fecha o menu (ele fica aberto depois de um liga/desliga)."""
     menu(item)
+    if item.startswith(CFG_ITEMS):
+        sh("input keyevent 4"); time.sleep(1.2)
+        return
     for _ in range(2):
         r = dump()
         if node(r, "Atualizar", exact=True) is None and node(r, "Lixeira…", exact=True) is None:
@@ -165,23 +209,7 @@ time.sleep(6)
 
 def anim_option():
     """Lê o texto da opção "Virada de página: …" no ⋮ (sem tocar nela) e fecha o menu."""
-    tap("Mais")
-    txt = ""
-    for _ in range(5):
-        r = dump()
-        n = node(r, "Virada de página")
-        if n is not None:
-            txt = (n.get("text") or n.get("content-desc") or "").strip()
-            break
-        cands = [x for x in (node(r, "Atualizar", exact=True), node(r, "Lixeira…", exact=True), node(r, "Texto", exact=True),
-                             node(r, "Recorte automático"), node(r, "Modo estudo"), node(r, "Virada de página")) if x is not None]
-        a = max(cands, key=lambda x: center(x)[1]) if cands else None
-        if a is None:
-            break
-        x, y = center(a)
-        sh(f"input swipe {x} {y} {x} {max(5, y - 300)} 300"); time.sleep(1)
-    sh("input keyevent 4"); time.sleep(1)
-    return txt
+    return cfg_read("Virada de página")
 
 
 def set_style(style):

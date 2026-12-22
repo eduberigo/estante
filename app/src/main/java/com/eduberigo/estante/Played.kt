@@ -392,7 +392,7 @@ internal fun PlayedContent(
                 )
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = SearchSpace)) {
                 items(shown, key = { it.key }) { s ->
                     val e = Fs.entryOrMissing(File(s.paths.last()))
                     val sel = LocalSelection.current

@@ -547,6 +547,15 @@ class ExplorerState(private val prefs: Prefs) {
         return File(root).name + if (rest.isEmpty()) "" else " › " + rest.replace("/", " › ")
     }
 
+    /** Busca nova, em branco (a lupa do leitor). */
+    fun newSearch() {
+        selection = emptySet()
+        query2 = ""
+        query = ""
+        results = emptyList()
+        searching = true
+    }
+
     fun closeSearch() {
         searching = false
         query2 = ""
@@ -589,6 +598,8 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var merging by remember { mutableStateOf<List<String>?>(null) }
     var fullscreenPref by remember { mutableIntStateOf(Prefs(ctx).readerFullscreenMode) }
     var backBtnPref by remember { mutableStateOf(Prefs(ctx).readerBackButton) }
+    var searchBtnPref by remember { mutableStateOf(Prefs(ctx).readerSearchButton) }
+    var settingsOpen by remember { mutableStateOf(false) }
     var pageAnimPref by remember { mutableIntStateOf(Prefs(ctx).pageAnim) }
 
     /** Depois de apagar/mover/renomear/criar: índice da busca atualizado. */
@@ -872,18 +883,11 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             state.selection = state.selection + e.path
         }
 
-        // No Início a lupa fica embaixo, à direita (perto do polegar). Nas outras telas, na barra de cima.
-        val searchBelow = state.atHome && !state.searching && state.selection.isEmpty() && state.setSel.isEmpty() &&
-            state.clip == null && state.replacing == null && !state.pickingFolder
+        // Lupa grande embaixo, à direita da lista. Na barra de cima só quando a de baixo não cabe.
+        val searchBelow = !state.searching && state.selection.isEmpty() && state.setSel.isEmpty() &&
+            state.itemSel.isEmpty() && !state.pickingFolder && !state.dupView
 
         Scaffold(
-            floatingActionButton = {
-                if (searchBelow) {
-                    androidx.compose.material3.FloatingActionButton(onClick = { state.searching = true }) {
-                        Icon(Icons.Filled.Search, "Buscar", Modifier.size(28.dp))
-                    }
-                }
-            },
             snackbarHost = { androidx.compose.material3.SnackbarHost(snack) },
             topBar = {
                 if (state.setSel.isNotEmpty() && state.atHome) {
@@ -1030,99 +1034,6 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                     Icon(Icons.Filled.MoreVert, "Mais")
                                 }
                                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                                    if (state.inFolder) {
-                                        val here = state.dir.absolutePath
-                                        val pinnedHere = state.isPinned(here)
-                                        DropdownMenuItem(
-                                            text = { Text(if (pinnedHere) "Remover esta pasta do Início" else "Adicionar esta pasta ao Início") },
-                                            onClick = {
-                                                menuOpen = false
-                                                state.togglePin(here)
-                                                Toast.makeText(
-                                                    ctx,
-                                                    if (pinnedHere) "Removida do Início" else "Adicionada ao Início",
-                                                    Toast.LENGTH_SHORT,
-                                                ).show()
-                                            },
-                                        )
-                                    }
-                                    // Ações (as mais usadas primeiro)
-                                    Undo.stack.lastOrNull()?.let { last ->
-                                        DropdownMenuItem(
-                                            text = { Text("Desfazer: ${last.label}") },
-                                            onClick = {
-                                                menuOpen = false
-                                                Undo.pop()?.let { a -> scope.launch { undo(a); snack.showSnackbar("Desfeito: ${a.label}") } }
-                                            },
-                                        )
-                                    }
-                                    if (state.atHome) {
-                                        DropdownMenuItem(
-                                            text = { Text("Organizar o Início…") },
-                                            onClick = { menuOpen = false; homeOrderOpen = true },
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text("Cruzeiro: duração e contagem…") },
-                                        onClick = {
-                                            menuOpen = false
-                                            Played.setActive(ctx, "semana")
-                                            state.openPlayed()
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Lixeira…") },
-                                        onClick = { menuOpen = false; trashOpen = true },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Backup…") },
-                                        onClick = { menuOpen = false; backup = true },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Receber setlist de outro aparelho…") },
-                                        onClick = {
-                                            menuOpen = false
-                                            pickSetlist.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Unificar cópias…") },
-                                        onClick = { menuOpen = false; state.openDup() },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Biblioteca (pastas na busca)…") },
-                                        onClick = { menuOpen = false; libraryOpen = true },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Fora do app (${Excluded.set.size})…") },
-                                        onClick = { menuOpen = false; excludedOpen = true },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Atualizar") },
-                                        onClick = { menuOpen = false; state.reloadTick++ },
-                                    )
-                                    HorizontalDivider()
-                                    // Configurações
-                                    DropdownMenuItem(
-                                        text = { Text(if (state.autoCrop) "Recorte automático: ligado" else "Recorte automático: desligado") },
-                                        leadingIcon = { Icon(painterResource(R.drawable.ic_crop), null) },
-                                        onClick = { menuOpen = false; state.updateAutoCrop(!state.autoCrop) },
-                                    )
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                "Tela cheia do leitor: " + listOf(
-                                                    "desligada",
-                                                    "sem a barra de cima",
-                                                    "total (gestos de borda podem falhar)",
-                                                )[fullscreenPref.coerceIn(0, 2)]
-                                            )
-                                        },
-                                        onClick = {
-                                            fullscreenPref = when (fullscreenPref) { 1 -> 2; 2 -> 0; else -> 1 }
-                                            Prefs(ctx).readerFullscreenMode = fullscreenPref
-                                        },
-                                    )
                                     Row(
                                         Modifier.padding(horizontal = 12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1160,47 +1071,30 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         text = { Text(if (Study.on) "Modo estudo: ligado" else "Modo estudo: desligado") },
                                         onClick = { menuOpen = false; Study.set(ctx, !Study.on) },
                                     )
+                                    HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text(if (state.searchWhole) "Busca: palavra inteira" else "Busca: qualquer parte da palavra") },
-                                        onClick = { state.updateSearchWhole(!state.searchWhole) },
+                                        text = { Text("Organizar o Início…") },
+                                        onClick = { menuOpen = false; homeOrderOpen = true },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("Virada de página: " + listOf("sem animação", "deslizar", "piscar")[pageAnimPref.coerceIn(0, 2)]) },
+                                        text = { Text("Unificar cópias…") },
+                                        onClick = { menuOpen = false; state.openDup() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Receber setlist de outro aparelho…") },
                                         onClick = {
-                                            pageAnimPref = when (pageAnimPref) { 1 -> 2; 2 -> 0; else -> 1 }
-                                            Prefs(ctx).pageAnim = pageAnimPref
+                                            menuOpen = false
+                                            pickSetlist.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text(if (backBtnPref) "Botão Voltar no leitor: ligado" else "Botão Voltar no leitor: desligado") },
-                                        onClick = {
-                                            backBtnPref = !backBtnPref
-                                            Prefs(ctx).readerBackButton = backBtnPref
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Testar pedal e gestos…") },
-                                        onClick = { menuOpen = false; pedalTest = true },
+                                        text = { Text("Atualizar") },
+                                        onClick = { menuOpen = false; state.reloadTick++ },
                                     )
                                     HorizontalDivider()
-                                    volumes.forEach { v ->
-                                        DropdownMenuItem(
-                                            text = { Text(v.label) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    painterResource(
-                                                        if (v.dir.absolutePath.startsWith("/storage/emulated")) R.drawable.ic_device else R.drawable.ic_storage
-                                                    ),
-                                                    null,
-                                                )
-                                            },
-                                            onClick = { menuOpen = false; state.navigate(v.dir) },
-                                        )
-                                    }
-                                    HorizontalDivider()
                                     DropdownMenuItem(
-                                        text = { Text("Versão ${appVersion(ctx)}") },
-                                        onClick = { menuOpen = false },
+                                        text = { Text("Configurações…") },
+                                        onClick = { menuOpen = false; settingsOpen = true },
                                     )
                                 }
                             }
@@ -1358,6 +1252,9 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                     onDeleted = { state.goHome() },
                                 )
                                 else -> FolderContent(state, fileSort, openedAt, ::click, ::longClick, onShowExcluded = { excludedOpen = true })
+                            }
+                            if (searchBelow) {
+                                BigSearchButton(Modifier.align(Alignment.BottomEnd)) { state.searching = true }
                             }
                         }
                         val c = state.clip
@@ -1558,6 +1455,96 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                     }
                 },
                 onDismiss = { setItem = null },
+            )
+        }
+
+        if (settingsOpen) {
+            // Abre a janela da opção e fecha as Configurações.
+            fun go(f: () -> Unit): () -> Unit = { settingsOpen = false; f() }
+            SettingsScreen(
+                sections = listOf(
+                    SettingSection(
+                        "Músicas e busca",
+                        listOf(
+                            SettingItem("Biblioteca (pastas na busca)…", "Quais pastas o app conhece", onClick = go { libraryOpen = true }),
+                            SettingItem("Fora do app (${Excluded.set.size})…", "O que você tirou do app sem apagar", onClick = go { excludedOpen = true }),
+                            SettingItem(
+                                if (state.searchWhole) "Busca: palavra inteira" else "Busca: qualquer parte da palavra",
+                                "Ligado: \"ship\" não acha \"Friendship\"",
+                                checked = state.searchWhole,
+                            ) { state.updateSearchWhole(!state.searchWhole) },
+                        ),
+                    ),
+                    SettingSection(
+                        "Cruzeiro",
+                        listOf(
+                            SettingItem("Cruzeiro: duração e contagem…", "Quando começa, quantos dias dura, zerar as vezes tocadas", onClick = go {
+                                Played.setActive(ctx, "semana")
+                                if (state.searching) state.closeSearch()
+                                state.openPlayed()
+                            }),
+                        ),
+                    ),
+                    SettingSection(
+                        "Leitor de partituras",
+                        listOf(
+                            SettingItem(
+                                if (searchBtnPref) "Lupa no leitor: ligada" else "Lupa no leitor: desligada",
+                                "Buscar outra música sem sair da partitura antes",
+                                checked = searchBtnPref,
+                            ) { searchBtnPref = !searchBtnPref; Prefs(ctx).readerSearchButton = searchBtnPref },
+                            SettingItem(
+                                if (backBtnPref) "Botão Voltar no leitor: ligado" else "Botão Voltar no leitor: desligado",
+                                checked = backBtnPref,
+                            ) { backBtnPref = !backBtnPref; Prefs(ctx).readerBackButton = backBtnPref },
+                            SettingItem(
+                                if (state.autoCrop) "Recorte automático: ligado" else "Recorte automático: desligado",
+                                "Corta as margens brancas",
+                                checked = state.autoCrop,
+                            ) { state.updateAutoCrop(!state.autoCrop) },
+                            SettingItem(
+                                "Virada de página: " + listOf("sem animação", "deslizar", "piscar")[pageAnimPref.coerceIn(0, 2)],
+                                "Toque para trocar",
+                            ) {
+                                pageAnimPref = when (pageAnimPref) { 1 -> 2; 2 -> 0; else -> 1 }
+                                Prefs(ctx).pageAnim = pageAnimPref
+                            },
+                            SettingItem(
+                                "Tela cheia do leitor: " + listOf(
+                                    "desligada", "sem a barra de cima", "total (gestos de borda podem falhar)",
+                                )[fullscreenPref.coerceIn(0, 2)],
+                                "Toque para trocar",
+                            ) {
+                                fullscreenPref = when (fullscreenPref) { 1 -> 2; 2 -> 0; else -> 1 }
+                                Prefs(ctx).readerFullscreenMode = fullscreenPref
+                            },
+                            SettingItem("Testar pedal e gestos…", onClick = go { pedalTest = true }),
+                        ),
+                    ),
+                    SettingSection(
+                        "Arquivos",
+                        listOfNotNull(
+                            Undo.stack.lastOrNull()?.let { last ->
+                                SettingItem("Desfazer: ${last.label}", onClick = go {
+                                    Undo.pop()?.let { a -> scope.launch { undo(a); snack.showSnackbar("Desfeito: ${a.label}") } }
+                                })
+                            },
+                            SettingItem("Lixeira…", onClick = go { trashOpen = true }),
+                            SettingItem("Backup…", onClick = go { backup = true }),
+                        ),
+                    ),
+                    SettingSection(
+                        "Abrir o armazenamento",
+                        volumes.map { v ->
+                            SettingItem(v.label, onClick = go {
+                                if (state.searching) state.closeSearch()
+                                state.navigate(v.dir)
+                            })
+                        },
+                    ),
+                ),
+                version = appVersion(ctx),
+                onDismiss = { settingsOpen = false },
             )
         }
 
@@ -2123,7 +2110,7 @@ private fun FolderEntries(
         LazyVerticalGrid(
             columns = GridCells.Adaptive(GridMin[state.thumbSize].dp),
             state = gs,
-            contentPadding = PaddingValues(6.dp),
+            contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 6.dp, bottom = SearchSpace),
             modifier = Modifier.fillMaxSize(),
         ) {
             items(entries.size, key = { entries[it].path }) { i ->
@@ -2153,14 +2140,14 @@ private fun FolderEntries(
             }
         }
         if (state.viewMode == 2) {
-            LazyVerticalGrid(columns = GridCells.Adaptive(ColumnWidth), modifier = Modifier.fillMaxSize()) {
+            LazyVerticalGrid(columns = GridCells.Adaptive(ColumnWidth), contentPadding = PaddingValues(bottom = SearchSpace), modifier = Modifier.fillMaxSize()) {
                 items(entries.size, key = { entries[it].path }) { i ->
                     val e = entries[i]
                     ListItemRow(e, null, state.isSel(e.path), state.isFav(e.path), { onClick(e) }, { onLong(e) }, state.thumbSize, highlight = tokens)
                 }
             }
         } else {
-            LazyColumn(state = ls, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(state = ls, contentPadding = PaddingValues(bottom = SearchSpace), modifier = Modifier.fillMaxSize()) {
                 items(entries, key = { it.path }) { e ->
                     ListItemRow(e, null, state.isSel(e.path), state.isFav(e.path), { onClick(e) }, { onLong(e) }, state.thumbSize, highlight = tokens)
                 }
@@ -3030,7 +3017,7 @@ internal fun EntryRows(
                 2 -> GridCells.Adaptive(ColumnWidth)
                 else -> GridCells.Fixed(1)
             },
-            contentPadding = PaddingValues(if (state.viewMode == 0) 6.dp else 0.dp),
+            contentPadding = (if (state.viewMode == 0) 6.dp else 0.dp).let { PaddingValues(start = it, end = it, top = it, bottom = SearchSpace) },
             modifier = Modifier.fillMaxSize(),
         ) {
             groups.forEach { (label, items) ->
