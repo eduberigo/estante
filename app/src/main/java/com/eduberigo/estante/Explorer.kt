@@ -822,7 +822,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         state.selected = Fs.entry(f)
     }
 
-    val playedCounts = remember(lib.history, Played.active, Played.periods, Played.resetAt, Played.startDay, state.reloadTick) {
+    val playedCounts = remember(lib.history, Played.active, Played.periods, Played.resetAt, Played.cruiseStart(), state.reloadTick) {
         Played.counts(lib.history)
     }
     // Recalcula ao voltar ao app (reloadTick), para "hoje" virar no dia seguinte.
