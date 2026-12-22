@@ -207,7 +207,7 @@ def scroll_to(text, tries=10):
     for _ in range(tries):
         if any(v.startswith(text) for v in texts()):
             return True
-        sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 400"); time.sleep(1.2)
+        sh(f"input swipe {W // 3} {H * 3 // 4} {W // 3} {H // 4} 400"); time.sleep(1.2)
     return False
 
 
@@ -236,6 +236,8 @@ for i in range(1, 13):
     sh("input keyevent 4"); time.sleep(1.5)
 scroll_top()
 scroll_to("Recentes")
+if not any(v.startswith("Rec ") for v in texts()):   # título no pé da tela: mostra o que vem embaixo
+    sh(f"input swipe {W // 3} {H * 2 // 3} {W // 3} {H // 3} 500"); time.sleep(1.2)
 t = texts()
 rec = next((v for v in t if v.startswith("Recentes  (")), "")
 mm = re.search(r"\((\d+)\)", rec)

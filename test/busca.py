@@ -207,7 +207,7 @@ def scroll_to(text, tries=10):
     for _ in range(tries):
         if any(v.startswith(text) for v in texts()):
             return True
-        sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 400"); time.sleep(1.2)
+        sh(f"input swipe {W // 3} {H * 3 // 4} {W // 3} {H // 4} 400"); time.sleep(1.2)
     return False
 
 
@@ -296,7 +296,7 @@ t = texts()
 check("mostrar: aparece o grupo 'Dentro de outra palavra' depois da Ship Of Fools",
       any(v.startswith("Dentro de outra palavra") for v in t) and has(t, "Ship Of Fools")
       and min(i for i, v in enumerate(t) if v.startswith("Dentro de outra palavra")) > min(i for i, v in enumerate(t) if v.startswith("Ship Of Fools")))
-sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 400"); time.sleep(1.5)
+sh(f"input swipe {W // 3} {H * 3 // 4} {W // 3} {H // 4} 400"); time.sleep(1.5)
 t2 = texts()
 check("mostrar: Friendship e Shipping News aparecem (no fim)", has(t + t2, "Friendship") and has(t + t2, "Shipping News"))
 sh(f"input swipe {W // 2} {H // 4} {W // 2} {H * 3 // 4} 300"); time.sleep(1)

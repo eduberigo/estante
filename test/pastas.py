@@ -207,7 +207,7 @@ def scroll_to(text, tries=10):
     for _ in range(tries):
         if any(v.startswith(text) for v in texts()):
             return True
-        sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 400"); time.sleep(1.2)
+        sh(f"input swipe {W // 3} {H * 3 // 4} {W // 3} {H // 4} 400"); time.sleep(1.2)
     return False
 
 
@@ -260,7 +260,7 @@ def find_scroll(text, exact=True, tries=8):
 def to_bottom():
     """Vai para o fim do Início (a seção Pastas é a última)."""
     for _ in range(8):
-        sh(f"input swipe {W // 2} {H * 4 // 5} {W // 2} {H // 5} 120"); time.sleep(0.5)
+        sh(f"input swipe {W // 3} {H * 4 // 5} {W // 3} {H // 5} 120"); time.sleep(0.5)
     time.sleep(1)
 
 

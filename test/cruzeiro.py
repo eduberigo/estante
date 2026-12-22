@@ -207,7 +207,7 @@ def scroll_to(text, tries=10):
     for _ in range(tries):
         if any(v.startswith(text) for v in texts()):
             return True
-        sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 400"); time.sleep(1.2)
+        sh(f"input swipe {W // 3} {H * 3 // 4} {W // 3} {H // 4} 400"); time.sleep(1.2)
     return False
 
 
@@ -347,8 +347,13 @@ open("out/historico.tsv", "w").write("".join(f"{x}\t120\t{P}\n" for x in plays))
 adb("push", "out/historico.tsv", "/data/local/tmp/historico.tsv")
 print("   ", sh(f"cp /data/local/tmp/historico.tsv {FILES}/historico.tsv; chown $(stat -c %u:%g {FILES}) {FILES}/historico.tsv; restorecon {FILES}/historico.tsv; ls -l {FILES}/historico.tsv").strip())
 
+print("   períodos salvos por outros testes:", sh(f"cat {FILES}/periodos.json").strip()[:400])
 # Padrão: domingo, 7 dias
 t = open_played()
+print("   tela:", [v for v in t if "Cruzeiro" in v or "música(s)" in v or " a " in v][:8])
+tap("Cruzeiro desta semana", exact=True, wait=2)   # pode haver um cruzeiro salvo por outro teste
+t = texts()
+print("   semana:", pick(t, "música(s)"))
 check("padrão: começa no domingo e dura 7 dias", pick(t, "Começa:").startswith("Começa: Domingo") and pick(t, "Dura:").startswith("Dura: 7 dias"), pick(t, "Começa:") + " " + pick(t, "Dura:"))
 check("mostra quando zera", "Zera sozinho em dom 27/12" in pick(t, "Este cruzeiro"), pick(t, "Este cruzeiro"))
 check("terça: 2 vezes neste cruzeiro (sábado e madrugada de domingo ficam no anterior)", times(t) == 2, str(times(t)))

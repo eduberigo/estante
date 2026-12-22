@@ -106,8 +106,8 @@ tap("Setlists  (")
 check("tocar de novo abre a seção", any(v == "Pacote" for v in texts()))
 
 # pastas só com o nome; armazenamento em botões
-sh(f"input swipe {W // 2} {H * 4 // 5} {W // 2} {H // 5} 300"); time.sleep(1.5)
-sh(f"input swipe {W // 2} {H * 4 // 5} {W // 2} {H // 5} 300"); time.sleep(1.5)
+sh(f"input swipe {W // 3} {H * 4 // 5} {W // 3} {H // 5} 300"); time.sleep(1.5)
+sh(f"input swipe {W // 3} {H * 4 // 5} {W // 3} {H // 5} 300"); time.sleep(1.5)
 t = texts()
 check("pasta do Início só com o nome", any(v == "Casamentos" for v in t) and not any(v == "Partituras" for v in t), str([v for v in t if "Casamentos" in v or v == "Partituras"]))
 check("Navegar por em botões", all(any(v == k for v in t) for k in ["Artistas", "Títulos"]))

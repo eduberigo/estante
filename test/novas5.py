@@ -74,7 +74,7 @@ def scroll_to(text, tries=8):
     for _ in range(tries):
         if any(v.startswith(text) for v in texts()):
             return True
-        sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 400"); time.sleep(1.2)
+        sh(f"input swipe {W // 3} {H * 3 // 4} {W // 3} {H // 4} 400"); time.sleep(1.2)
     return False
 
 

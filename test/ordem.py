@@ -105,7 +105,7 @@ def to_top():
 
 
 def step_down():
-    sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 600"); time.sleep(1)
+    sh(f"input swipe {W // 3} {H * 3 // 4} {W // 3} {H // 4} 600"); time.sleep(1)
 
 
 def order_of(names, steps=30):
