@@ -78,7 +78,7 @@ CFG_ITEMS = ("Lixeira", "Backup", "Biblioteca", "Fora do app", "Cruzeiro: dura",
 
 def cfg_find(item):
     """Abre ⋮ → Configurações… e rola até a opção; devolve o nó (sem tocar)."""
-    tap("Mais")
+    tap("Mais", exact=True)
     tap("Configurações…")
     for i in range(10):
         r = dump()
@@ -114,7 +114,7 @@ def cfg_read(item):
 def menu(item):
     if item.startswith(CFG_ITEMS):
         return cfg(item)
-    tap("Mais")
+    tap("Mais", exact=True)
     for _ in range(5):
         r = dump()
         n = node(r, item)

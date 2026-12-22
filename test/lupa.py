@@ -77,7 +77,7 @@ CFG_ITEMS = ("Lixeira", "Backup", "Biblioteca", "Fora do app", "Cruzeiro: dura",
 
 def cfg_find(item):
     """Abre ⋮ → Configurações… e rola até a opção; devolve o nó (sem tocar)."""
-    tap("Mais")
+    tap("Mais", exact=True)
     tap("Configurações…")
     for i in range(10):
         r = dump()
@@ -113,7 +113,7 @@ def cfg_read(item):
 def menu(item):
     if item.startswith(CFG_ITEMS):
         return cfg(item)
-    tap("Mais")
+    tap("Mais", exact=True)
     for _ in range(5):
         r = dump()
         n = node(r, item)
@@ -340,7 +340,8 @@ def shot(name):
 
 def big_low(name):
     b = lupa(dump())
-    ok = len(b) == 1 and (b[0][0] + b[0][2]) / 2 > W * 0.8 and (b[0][1] + b[0][3]) / 2 > H * 0.8
+    # Deitado, a lista ocupa a esquerda e a pré-visualização a direita: a lupa fica no canto da lista.
+    ok = len(b) == 1 and (b[0][0] + b[0][2]) / 2 > W * (0.8 if H > W else 0.4) and (b[0][1] + b[0][3]) / 2 > H * 0.8
     check(f"{name}: uma lupa, embaixo à direita", ok, f"{b} de {W}x{H}")
 
 
@@ -396,6 +397,23 @@ sh("input keyevent 4"); time.sleep(1.5)
 toggle("Lupa no leitor")
 open_reader()
 check("religada, volta", node(dump(), "Buscar outra música", exact=True) is not None)
+sh("input keyevent 4"); time.sleep(1)
+
+# Em pé: tablet (Tab S8 Ultra) e celular (S26 Ultra), tamanhos aproximados
+sh("settings put system accelerometer_rotation 0; settings put system user_rotation 0")
+for nome, size, dens in (("tablet", "1848x2960", 280), ("celular", "1080x2340", 420)):
+    sh(f"am force-stop {PKG}"); sh(f"wm size {size}; wm density {dens}"); time.sleep(5)
+    W, H = (int(v) for v in size.split("x"))
+    sh(f'am start -n {PKG}/.MainActivity --es pasta "{C}"'); time.sleep(7)
+    shot(f"{nome}-pasta"); print("   ", nome, texts()[:6])
+    big_low(f"{nome} em pé, pasta")
+    tap("Início", exact=True, wait=3); shot(f"{nome}-inicio"); big_low(f"{nome} em pé, Início")
+    tap("Mais", exact=True); shot(f"{nome}-menu")
+    check(f"{nome}: Configurações à vista no ⋮", node(dump(), "Configurações…", exact=True) is not None)
+    sh("input keyevent 4"); time.sleep(1)
+    open_reader(); shot(f"{nome}-leitor")
+    sh("input keyevent 4"); time.sleep(1)
+sh("wm size reset; wm density reset")
 crash = adb("logcat", "-d", "-b", "crash")
 check("sem travamento", "estante" not in crash, crash[:300])
 print("==== FIM LUPA")
