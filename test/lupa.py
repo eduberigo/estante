@@ -291,6 +291,24 @@ def badge_of(name):
     return None
 
 
+import os
+_dump0 = dump
+
+
+def dump():
+    """Igual, mas fecha o aviso "… isn't responding" do emulador (toca em Wait) se aparecer."""
+    for _ in range(3):
+        r = _dump0()
+        if r is None or node(r, "isn't responding") is None:
+            return r
+        w = node(r, "Wait", exact=True)
+        if w is None:
+            return r
+        x, y = center(w)
+        sh(f"input tap {x} {y}"); time.sleep(2)
+    return _dump0()
+
+
 def lupa(r):
     out = []
     for n in (r.iter("node") if r is not None else ()):
@@ -305,7 +323,19 @@ def keyboard():
 
 
 def shot(name):
+    """Foto da tela, também no registro (em texto), para conferir sem baixar o pacote."""
+    import base64, io
+    from PIL import Image
+    os.makedirs("out", exist_ok=True)
     sh("screencap -p /sdcard/s.png"); adb("pull", "/sdcard/s.png", f"out/{name}.png")
+    try:
+        im = Image.open(f"out/{name}.png").convert("RGB"); im.thumbnail((1100, 1100))
+        o = io.BytesIO(); im.save(o, "JPEG", quality=60)
+        x = base64.b64encode(o.getvalue()).decode()
+        for i in range(0, len(x), 4000):
+            print(f"FOTO {name} {x[i:i + 4000]}", flush=True)
+    except Exception as e:
+        print("   (foto falhou)", e)
 
 
 def big_low(name):
@@ -319,7 +349,7 @@ time.sleep(12)
 adb("logcat", "-c", "-b", "crash")
 sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{C}" --es setlistCom "Lupa SL|{P}|{G}"'); time.sleep(8)
-big_low("Início"); shot("lupa-inicio")
+shot("lupa-inicio"); print("   tela:", texts()[:12]); big_low("Início")
 scroll_to("Lupa SL"); tap("Lupa SL", exact=True, wait=3)
 big_low("setlist"); shot("lupa-setlist")
 sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --es pasta "{C}"'); time.sleep(6)
