@@ -31,4 +31,5 @@ python3 -u test/pastas.py 2>&1 | tee out/pastas.txt
 python3 -u test/biblioteca.py 2>&1 | tee out/biblioteca.txt
 python3 -u test/ultimapasta.py 2>&1 | tee out/ultimapasta.txt
 python3 -u test/ordem.py 2>&1 | tee out/ordem.txt
+python3 -u test/cruzeiro.py 2>&1 | tee out/cruzeiro.txt
 mostra_crash

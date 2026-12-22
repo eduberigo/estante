@@ -55,7 +55,7 @@ data class CruisePlan(val anchor: LocalDate, val days: Int, val once: Int = 0) {
 
     /** Muda o começo para [start]. Um tamanho "só deste" que já acabou deixa de valer. */
     fun startingOn(start: LocalDate, today: LocalDate): CruisePlan =
-        CruisePlan(start, days, if (once > 0 && today.isBefore(start.plusDays(once.toLong()))) once else 0)
+        CruisePlan(start, days, if (once > 0 && today.isBefore(anchor.plusDays(once.toLong()))) once else 0)
 
     /** Muda o tamanho do cruzeiro atual ([onlyThis]) ou de todos daqui em diante. */
     fun lasting(n: Int, onlyThis: Boolean, today: LocalDate): CruisePlan {
