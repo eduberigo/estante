@@ -108,9 +108,12 @@ private val WeekDays = listOf("Domingo", "Segunda", "Terça", "Quarta", "Quinta"
 private fun LocalDate.weekDay(): String = WeekDays[dayOfWeek.value % 7]
 private fun dias(n: Int) = if (n == 1) "1 dia" else "$n dias"
 
-/** Em "Tocadas": quando o cruzeiro começa, quanto dura, zerar agora. */
+/**
+ * Em "Tocadas": quando o cruzeiro começa, quanto dura, zerar agora. Aparece sempre; se a contagem estiver
+ * em outro período ([inUse] = false, usando [using]), avisa e oferece voltar para o cruzeiro.
+ */
 @Composable
-fun CruiseBar(ctx: Context) {
+fun CruiseBar(ctx: Context, inUse: Boolean, using: String) {
     var dayMenu by remember { mutableStateOf(false) }
     var pickDate by remember { mutableStateOf(false) }
     var length by remember { mutableStateOf(false) }
@@ -154,6 +157,17 @@ fun CruiseBar(ctx: Context) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 4.dp),
         )
+        if (!inUse) {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "A contagem agora está em \"$using\", que não zera a cada cruzeiro.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { Played.setActive(ctx, "semana") }) { Text("Contar por cruzeiro") }
+            }
+        }
     }
     if (length) CruiseLengthDialog(plan, today, onSave = { Cruise.set(ctx, it); length = false }, onDismiss = { length = false })
     if (pickDate) CruiseDateDialog(start, onPick = { Cruise.set(ctx, plan.startingOn(it, today)); pickDate = false }, onDismiss = { pickDate = false })
@@ -168,7 +182,7 @@ fun CruiseBar(ctx: Context) {
                         "Em ${next.short()} a contagem recomeça sozinha."
                 )
             },
-            confirmButton = { TextButton(onClick = { Played.resetNow(ctx); askReset = false }) { Text("Zerar") } },
+            confirmButton = { TextButton(onClick = { Played.resetNow(ctx); Played.setActive(ctx, "semana"); askReset = false }) { Text("Zerar") } },
             dismissButton = { TextButton(onClick = { askReset = false }) { Text("Cancelar") } },
         )
     }

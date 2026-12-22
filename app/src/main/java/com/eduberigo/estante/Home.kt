@@ -222,7 +222,8 @@ internal fun HomeContent(
     LazyVerticalGrid(
         columns = columns,
         state = gs,
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+        // Embaixo sobra espaço para a lupa não cobrir o último item.
+        contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 2.dp, bottom = 88.dp),
         modifier = Modifier.fillMaxSize(),
     ) {
         for (sec in state.homeOrder) {
@@ -321,7 +322,7 @@ internal fun HomeContent(
                 }
                 "played" -> {
                     full("h-played") {
-                        HomeHeader(title, null, collapsed, { state.toggleCollapsed(sec) }, "Ver", { state.openPlayed() })
+                        HomeHeader(title, null, collapsed, { state.toggleCollapsed(sec) }, "Ver", { state.openPlayed() }, actionWhenCollapsed = true)
                     }
                     if (collapsed) continue
                     val (pname, from, to) = Played.range()

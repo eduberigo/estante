@@ -352,7 +352,7 @@ internal fun PlayedContent(
         }
         // Contagem do cruzeiro: recomeça sozinha no dia de início; "Zerar agora" recomeça na hora.
         val weekMode = Played.active == "semana" || (Played.active == "auto" && Played.periods.none { System.currentTimeMillis() in it.start..it.end })
-        if (weekMode) CruiseBar(ctx)
+        CruiseBar(ctx, inUse = weekMode, using = name)
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

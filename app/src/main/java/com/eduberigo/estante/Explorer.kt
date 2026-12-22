@@ -872,7 +872,18 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             state.selection = state.selection + e.path
         }
 
+        // No Início a lupa fica embaixo, à direita (perto do polegar). Nas outras telas, na barra de cima.
+        val searchBelow = state.atHome && !state.searching && state.selection.isEmpty() && state.setSel.isEmpty() &&
+            state.clip == null && state.replacing == null && !state.pickingFolder
+
         Scaffold(
+            floatingActionButton = {
+                if (searchBelow) {
+                    androidx.compose.material3.FloatingActionButton(onClick = { state.searching = true }) {
+                        Icon(Icons.Filled.Search, "Buscar", Modifier.size(28.dp))
+                    }
+                }
+            },
             snackbarHost = { androidx.compose.material3.SnackbarHost(snack) },
             topBar = {
                 if (state.setSel.isNotEmpty() && state.atHome) {
@@ -972,8 +983,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                 }
                             }) { Icon(Icons.Filled.Refresh, "Reindexar") }
                         } else {
-                            IconButton(onClick = { state.searching = true }) {
-                                Icon(Icons.Filled.Search, "Buscar")
+                            if (!searchBelow) {
+                                IconButton(onClick = { state.searching = true }) {
+                                    Icon(Icons.Filled.Search, "Buscar")
+                                }
                             }
                             if (state.inFolder) {
                                 val here = state.dir.absolutePath
@@ -1049,6 +1062,14 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                             onClick = { menuOpen = false; homeOrderOpen = true },
                                         )
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Cruzeiro: duração e contagem…") },
+                                        onClick = {
+                                            menuOpen = false
+                                            Played.setActive(ctx, "semana")
+                                            state.openPlayed()
+                                        },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("Lixeira…") },
                                         onClick = { menuOpen = false; trashOpen = true },
