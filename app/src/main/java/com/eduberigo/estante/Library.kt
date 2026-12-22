@@ -136,7 +136,7 @@ class Library(ctx: Context) {
         if (!openFile.exists()) emptyList() else openFile.readLines().mapNotNull { line ->
             val p = line.split('\t', limit = 2)
             if (p.size < 2) null else p[0].toLongOrNull()?.let { Opened(it, p[1]) }
-        }.takeLast(5000)
+        }.takeLast(MaxOpened)
     } catch (e: Exception) {
         emptyList()
     }

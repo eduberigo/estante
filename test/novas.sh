@@ -11,7 +11,7 @@ adb shell mkdir -p "/sdcard/Partituras/Casamentos"
 for f in test/pdfs/*; do adb push "$f" "/sdcard/Partituras/Casamentos/" >/dev/null; done
 adb shell "rm -rf /sdcard/Documents/Estante"
 adb logcat -b crash -c
-mostra_crash() { c=$(adb logcat -b crash -d | grep -A12 "estante" | head -40); [ -n "$c" ] && { echo "==== CRASH DO APP"; echo "$c"; }; }
+mostra_crash() { c=$(adb logcat -b crash -d | grep -A12 "estante" | head -40); [ -n "$c" ] && { echo "==== CRASH DO APP"; echo "$c"; }; return 0; }
 if [ -n "$SO" ]; then python3 -u test/$SO.py 2>&1 | tee out/$SO.txt; mostra_crash; exit 0; fi
 python3 -u test/semperda.py 2>&1 | tee out/semperda.txt
 python3 -u test/novas2.py 2>&1 | tee out/novas2.txt
