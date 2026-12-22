@@ -187,3 +187,98 @@ fun ArrangePinnedDialog(pinned: List<Entry>, onDismiss: () -> Unit) {
         Order.setMode(Order.PINNED, SortMode.FREE)
     }, onDismiss = onDismiss)
 }
+
+/** Ordena o conteúdo de uma pasta do aparelho. Pastas sempre antes dos arquivos. */
+internal fun sortFolder(dir: java.io.File, list: List<Entry>, mode: FileSort, opened: Map<String, Long>): List<Entry> {
+    val (dirs, files) = list.partition { it.kind == Kind.DIR }
+    val pos = if (mode == FileSort.FREE) Order.freePositions(Order.dirKey(dir)) else emptyMap()
+    fun sorted(xs: List<Entry>): List<Entry> = when (mode) {
+        FileSort.AZ -> xs.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
+        FileSort.ZA -> xs.sortedWith { a, b -> NaturalOrder.compare(b.name, a.name) }
+        FileSort.NEW -> xs.sortedByDescending { it.modified }
+        FileSort.OLD -> xs.sortedBy { it.modified }
+        // Empates (nunca abertos) ficam em ordem de nome.
+        FileSort.OPENED -> xs.sortedByDescending { opened[it.path] ?: 0L }
+        FileSort.FREE -> xs.sortedBy { pos[it.path] ?: Int.MAX_VALUE }
+    }
+    return sorted(dirs) + sorted(files)
+}
+
+/** Quando cada arquivo (e cada pasta, pelo que há dentro) foi aberto por último. */
+internal fun openedTimes(opened: List<Opened>): Map<String, Long> {
+    val out = HashMap<String, Long>()
+    for (o in opened) {
+        out[o.path] = maxOf(out[o.path] ?: 0L, o.time)
+        var p = o.path.substringBeforeLast('/', "")
+        var guard = 0
+        while (p.isNotEmpty() && guard++ < 40) {
+            if ((out[p] ?: 0L) < o.time) out[p] = o.time
+            p = p.substringBeforeLast('/', "")
+        }
+    }
+    return out
+}
+
+/** ⇅ dentro de uma pasta: como ordenar (vale para todas as pastas) e arrumar a ordem livre desta. */
+@Composable
+fun FileSortDialog(count: Int, onArrange: () -> Unit, onDismiss: () -> Unit) {
+    val current = Order.fileSort()
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(vertical = 16.dp)) {
+                Text("Ordenar pastas e arquivos", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
+                Text(
+                    "Vale para todas as pastas. As pastas vêm sempre antes dos arquivos. Nenhum arquivo muda.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+                FileSort.entries.forEach { m ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { Order.setFileSort(m); onDismiss() }.padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = m == current, onClick = { Order.setFileSort(m); onDismiss() })
+                        Text(m.label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                val tooMany = count > MaxArrange
+                if (tooMany) {
+                    Text(
+                        "Esta pasta tem $count itens: muitos para arrumar um a um (até $MaxArrange).",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(enabled = !tooMany && count > 1, onClick = onArrange) { Text("Arrumar esta pasta…") }
+                    TextButton(onClick = onDismiss) { Text("Fechar") }
+                }
+            }
+        }
+    }
+}
+
+/** Quantos itens dá para arrumar à mão numa pasta. */
+const val MaxArrange = 300
+
+/** Arrumar a ordem livre de uma pasta do aparelho (pastas entre si, arquivos entre si). */
+@Composable
+fun ArrangeFolderDialog(dir: java.io.File, shown: List<Entry>, onDismiss: () -> Unit) {
+    val groups = remember {
+        val (dirs, files) = shown.partition { it.kind == Kind.DIR }
+        buildList {
+            if (dirs.isNotEmpty()) add(ArrangeGroup("Pastas", dirs.map { it.path to it.name }))
+            if (files.isNotEmpty()) add(ArrangeGroup(if (dirs.isEmpty()) null else "Arquivos", files.map { it.path to it.title }))
+        }
+    }
+    ArrangeDialog("Ordem livre de \"${dir.name}\"", groups, onDone = { gs ->
+        Order.setFree(Order.dirKey(dir), gs.flatMap { g -> g.items.map { it.first } })
+        Order.setFileSort(FileSort.FREE)
+    }, onDismiss = onDismiss)
+}

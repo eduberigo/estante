@@ -22,6 +22,20 @@ enum class SortMode(val key: String, val label: String) {
     }
 }
 
+/** Como ordenar o que há dentro de uma pasta do aparelho (vale para todas as pastas). Pastas vêm sempre antes. */
+enum class FileSort(val key: String, val label: String) {
+    AZ("az", "Nome (A–Z)"),
+    ZA("za", "Nome (Z–A)"),
+    NEW("novos", "Mais novos primeiro (data do arquivo)"),
+    OLD("antigos", "Mais antigos primeiro (data do arquivo)"),
+    OPENED("abertos", "Abertos por último"),
+    FREE("livre", "Ordem livre (você arruma em cada pasta)");
+
+    companion object {
+        fun of(k: String?): FileSort = entries.firstOrNull { it.key == k } ?: AZ
+    }
+}
+
 /**
  * Ordem das listas do Início. Guarda, por lista: o modo escolhido, a ordem livre, quando cada item
  * apareceu (adicionado) e quando foi usado por último. Só organização: nenhum arquivo muda.
@@ -31,9 +45,13 @@ object Order {
     const val SETS = "sets"
     const val SET_FOLDERS = "setFolders"
     const val PINNED = "pinned"
+    /** Modo de ordenar as pastas do aparelho; a ordem livre de cada pasta fica em "dir:<caminho>". */
+    const val FILES = "files"
+
+    fun dirKey(dir: java.io.File) = "dir:" + dir.absolutePath
 
     private class L {
-        var mode: String = "livre"
+        var mode: String? = null
         var free: List<String> = emptyList()
         val added = mutableMapOf<String, Long>()
         val used = mutableMapOf<String, Long>()
@@ -62,6 +80,22 @@ object Order {
     fun setMode(list: String, m: SortMode) {
         l(list).mode = m.key
         save(); version++
+    }
+
+    fun fileSort(): FileSort {
+        version
+        return FileSort.of(l(FILES).mode)
+    }
+
+    fun setFileSort(m: FileSort) {
+        l(FILES).mode = m.key
+        save(); version++
+    }
+
+    /** Posições da ordem livre de uma lista (para quem ordena por conta própria). */
+    fun freePositions(list: String): Map<String, Int> {
+        version
+        return lists[list]?.free?.withIndex()?.associate { it.value to it.index } ?: emptyMap()
     }
 
     fun markUsed(list: String, id: String) {
@@ -128,7 +162,7 @@ object Order {
             o.keys().forEach { k ->
                 val j = o.getJSONObject(k)
                 val x = l(k)
-                x.mode = j.optString("modo", "livre")
+                x.mode = if (j.has("modo")) j.optString("modo") else null
                 j.optJSONArray("livre")?.let { a -> x.free = (0 until a.length()).map { a.getString(it) } }
                 j.optJSONObject("adicionados")?.let { m -> m.keys().forEach { x.added[it] = m.getLong(it) } }
                 j.optJSONObject("usados")?.let { m -> m.keys().forEach { x.used[it] = m.getLong(it) } }
@@ -145,7 +179,7 @@ object Order {
                 o.put(
                     k,
                     JSONObject()
-                        .put("modo", x.mode)
+                        .apply { x.mode?.let { put("modo", it) } }
                         .put("livre", JSONArray(x.free))
                         .put("adicionados", JSONObject(x.added as Map<*, *>))
                         .put("usados", JSONObject(x.used as Map<*, *>)),

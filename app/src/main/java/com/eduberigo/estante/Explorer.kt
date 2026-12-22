@@ -574,6 +574,11 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var pedalTest by remember { mutableStateOf(false) }
     var excludedOpen by remember { mutableStateOf(false) }
     var libraryOpen by remember { mutableStateOf(false) }
+    // ⇅ dentro de uma pasta: escolher a ordem / arrumar a ordem livre desta pasta.
+    var fileSortOpen by remember { mutableStateOf(false) }
+    var arrangeFolder by remember { mutableStateOf(false) }
+    val fileSort = Order.fileSort()
+    val openedAt = remember(lib.opened, fileSort) { if (fileSort == FileSort.OPENED) openedTimes(lib.opened) else emptyMap() }
     var homeOrderOpen by remember { mutableStateOf(false) }
     var trashOpen by remember { mutableStateOf(false) }
     var unifyReport by remember { mutableStateOf<Unify.Result?>(null) }
@@ -1210,6 +1215,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                             Toast.makeText(ctx, "\"${state.dir.name}\" está na biblioteca (entra na busca)", Toast.LENGTH_SHORT).show()
                                         }) { Text("+ Biblioteca", maxLines = 1) }
                                     }
+                                    SortButton("esta pasta") { fileSortOpen = true }
                                     IconButton(onClick = {
                                         state.folderFilter = if (state.folderFilter == null) "" else null
                                     }) {
@@ -1330,7 +1336,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                     },
                                     onDeleted = { state.goHome() },
                                 )
-                                else -> FolderContent(state, ::click, ::longClick, onShowExcluded = { excludedOpen = true })
+                                else -> FolderContent(state, fileSort, openedAt, ::click, ::longClick, onShowExcluded = { excludedOpen = true })
                             }
                         }
                         val c = state.clip
@@ -1661,6 +1667,16 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                 },
                 onDismiss = { trashOpen = false },
             )
+        }
+        if (fileSortOpen) {
+            FileSortDialog(
+                count = state.entries.size,
+                onArrange = { fileSortOpen = false; arrangeFolder = true },
+                onDismiss = { fileSortOpen = false },
+            )
+        }
+        if (arrangeFolder) {
+            ArrangeFolderDialog(state.dir, sortFolder(state.dir, state.entries, fileSort, openedAt)) { arrangeFolder = false }
         }
         if (libraryOpen) {
             LibraryDialog(
@@ -2023,6 +2039,8 @@ internal fun HintText(text: String) {
 @Composable
 private fun FolderContent(
     state: ExplorerState,
+    sort: FileSort,
+    openedAt: Map<String, Long>,
     onClick: (Entry) -> Unit,
     onLong: (Entry) -> Unit,
     onShowExcluded: () -> Unit,
@@ -2030,8 +2048,10 @@ private fun FolderContent(
     val tokens = remember(state.folderFilter) {
         Fs.norm(state.folderFilter.orEmpty()).split(' ', '\t').filter { it.isNotBlank() }
     }
-    val entries = remember(state.entries, tokens) {
-        if (tokens.isEmpty()) state.entries else state.entries.filter { e -> Fs.norm(e.name).let { k -> tokens.all { k.contains(it) } } }
+    val free = if (sort == FileSort.FREE) Order.freePositions(Order.dirKey(state.dir)) else null
+    val entries = remember(state.entries, tokens, sort, openedAt, free) {
+        val all = sortFolder(state.dir, state.entries, sort, openedAt)
+        if (tokens.isEmpty()) all else all.filter { e -> Fs.norm(e.name).let { k -> tokens.all { k.contains(it) } } }
     }
     androidx.compose.runtime.SideEffect { state.visible = entries }
     val hidden = remember(state.dir, Excluded.set) { Excluded.countIn(state.dir) }

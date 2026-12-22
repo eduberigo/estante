@@ -226,6 +226,73 @@ o1, o2 = order_of(S), order_of(F)
 check("a ordem fica guardada ao reabrir o app", o1 == ["Ordem A", "Ordem C", "Ordem B"] and o2 == ["OrdemZeta", "OrdemAlfa", "OrdemMeio"], f"{o1} {o2}")
 sort_by("Setlists", "Ordem livre (você arruma)")
 sort_by("Pastas", "Ordem livre (você arruma)")
+
+# Dentro de uma pasta do aparelho
+D = f"{A}/OrdemArq"
+sh(f'rm -rf "{D}"; mkdir -p "{D}"')
+for nm, ts in (("Arq A", "202001011200"), ("Arq C", "202101011200"), ("Arq B", "202201011200")):
+    sh(f'cp "{P}" "{D}/{nm}.pdf"; touch -t {ts} "{D}/{nm}.pdf"')
+X = ["Arq A", "Arq B", "Arq C"]
+
+
+def folder_order():
+    r = dump()
+    pos = {}
+    if r is not None:
+        for n in r.iter("node"):
+            v = (n.get("text") or "").strip()
+            if v in X and v not in pos:
+                b = [int(z) for z in re.findall(r"\d+", n.get("bounds"))]
+                pos[v] = (b[1] // 40, b[0])
+    return sorted(pos, key=lambda k: pos[k]) if len(pos) == len(X) else [f"(só vi {sorted(pos)})"]
+
+
+def open_dir():
+    sh(f"am force-stop {PKG}")
+    sh(f'am start -n {PKG}/.MainActivity --es pasta "{D}"')
+    time.sleep(6)
+
+
+def file_sort(label):
+    tap("Ordenar esta pasta", exact=True)
+    return tap(label, exact=True)
+
+
+open_dir()
+o = folder_order()
+check("pasta: padrão A–Z", o == ["Arq A", "Arq B", "Arq C"], str(o))
+file_sort("Nome (Z–A)")
+o = folder_order()
+check("pasta: Z–A", o == ["Arq C", "Arq B", "Arq A"], str(o))
+file_sort("Mais novos primeiro (data do arquivo)")
+o = folder_order()
+check("pasta: mais novos primeiro", o == ["Arq B", "Arq C", "Arq A"], str(o))
+file_sort("Mais antigos primeiro (data do arquivo)")
+o = folder_order()
+check("pasta: mais antigos primeiro", o == ["Arq A", "Arq C", "Arq B"], str(o))
+sh(f"am force-stop {PKG}")
+sh(f'am start -n {PKG}/.MainActivity --es abrir "{D}/Arq C.pdf"')
+time.sleep(6)
+open_dir()
+file_sort("Abertos por último")
+o = folder_order()
+check("pasta: abertos por último", o == ["Arq C", "Arq A", "Arq B"], str(o))
+tap("Ordenar esta pasta", exact=True)
+tap("Arrumar esta pasta…")
+t = texts()
+check("pasta: arrumar mostra os arquivos na ordem atual", any(v == "1. Arq C" for v in t) and any(v == "3. Arq B" for v in t), str([v for v in t if "Arq" in v][:6]))
+tap("Subir Arq B", exact=True)
+tap("OK", exact=True)
+o = folder_order()
+check("pasta: ordem livre arrumada", o == ["Arq C", "Arq B", "Arq A"], str(o))
+open_dir()
+o = folder_order()
+check("pasta: ordem livre guardada ao reabrir", o == ["Arq C", "Arq B", "Arq A"], str(o))
+file_sort("Nome (A–Z)")
+o = folder_order()
+check("pasta: volta para A–Z", o == ["Arq A", "Arq B", "Arq C"], str(o))
+sh(f'rm -rf "{D}"')
+
 for f in F:
     sh(f'rm -rf "{A}/{f}"')
 print("==== FIM ORDEM")
