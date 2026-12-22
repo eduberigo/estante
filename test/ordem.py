@@ -98,35 +98,57 @@ m = re.search(r"(\d+)x(\d+)", sh("wm size").strip().splitlines()[-1])
 W, H = int(m.group(1)), int(m.group(2))
 
 
-def order_of(names):
-    """Rola o Início até ver todos os nomes e devolve-os na ordem da tela (de cima para baixo, da esquerda para a direita)."""
-    sh(f"input swipe {W // 2} {H // 3} {W // 2} {H - 100} 200"); time.sleep(0.6)
-    sh(f"input swipe {W // 2} {H // 3} {W // 2} {H - 100} 200"); time.sleep(1)
-    for _ in range(8):
+def to_top():
+    for _ in range(10):
+        sh(f"input swipe {W // 2} {H // 5} {W // 2} {H * 4 // 5} 120"); time.sleep(0.4)
+    time.sleep(1)
+
+
+def step_down():
+    sh(f"input swipe {W // 2} {H * 3 // 4} {W // 2} {H // 4} 600"); time.sleep(1)
+
+
+def order_of(names, steps=30):
+    """Desce o Início do começo ao fim, anotando os nomes na ordem em que aparecem."""
+    to_top()
+    seen = []
+    for _ in range(steps):
         r = dump()
-        pos = {}
+        vis = []
         if r is not None:
             for n in r.iter("node"):
                 v = (n.get("text") or "").strip()
-                if v in names and v not in pos:
+                if v in names:
                     b = [int(z) for z in re.findall(r"\d+", n.get("bounds"))]
-                    pos[v] = (b[1] // 40, b[0])
-        if len(pos) == len(names):
-            return sorted(names, key=lambda k: pos[k])
-        sh(f"input swipe {W // 2} {H * 2 // 3} {W // 2} {H // 3} 400"); time.sleep(1)
-    return [f"(só vi {sorted(pos)})"]
+                    vis.append(((b[1] // 40, b[0]), v))
+        for _, v in sorted(vis):
+            if v not in seen:
+                seen.append(v)
+        if len(seen) == len(names):
+            return seen
+        step_down()
+    return [f"(só vi {seen})"]
+
+
+def find_down(text, exact=True, steps=30):
+    """Do começo do Início, desce até achar."""
+    to_top()
+    for _ in range(steps):
+        if node(dump(), text, exact) is not None:
+            return True
+        step_down()
+    return False
 
 
 def sort_by(what, label):
-    found = tap(f"Ordenar {what}", exact=True)
-    for i in range(16):
-        if found:
-            break
-        up = i < 8   # primeiro rola para o começo, depois para o fim
-        y1, y2 = (H // 4, H * 3 // 4) if up else (H * 3 // 4, H // 4)
-        sh(f"input swipe {W // 2} {y1} {W // 2} {y2} 300"); time.sleep(1)
-        found = tap(f"Ordenar {what}", exact=True)
+    if find_down(f"Ordenar {what}"):
+        tap(f"Ordenar {what}", exact=True)
     return tap(label, exact=True)
+
+
+def open_in_home(name):
+    if find_down(name):
+        tap(name, exact=True, wait=2.5)
 
 
 def home():
@@ -159,24 +181,20 @@ check("setlists: adicionados por último", o == ["Ordem A", "Ordem C", "Ordem B"
 sort_by("Setlists", "Adicionados primeiro")
 o = order_of(S)
 check("setlists: adicionados primeiro", o == ["Ordem B", "Ordem C", "Ordem A"], str(o))
-order_of(S)
-tap("Ordem A", exact=True, wait=2.5)
+open_in_home("Ordem A")
 home()
-order_of(S)
-tap("Ordem C", exact=True, wait=2.5)
+open_in_home("Ordem C")
 home()
 sort_by("Setlists", "Usados por último")
 o = order_of(S)
 check("setlists: usados por último", o == ["Ordem C", "Ordem A", "Ordem B"], str(o))
-sort_by("Setlists", "Ordem livre (você arruma)")
-tap("Ordenar Setlists", exact=True)
-tap("Arrumar a ordem livre…")
+sort_by("Setlists", "Arrumar a ordem livre…")
 t = texts()
-check("arrumar: lista os setlists", all(any(s in v for v in t) for s in S), str([v for v in t if "Ordem" in v][:8]))
+check("arrumar: lista os setlists na ordem atual", any(v == "1. Ordem C" for v in t) and any(v == "2. Ordem A" for v in t), str([v for v in t if "Ordem" in v][:8]))
 tap("Subir Ordem A", exact=True)
 tap("OK", exact=True)
 o = order_of(S)
-check("setlists: ordem livre arrumada com ▲", o == ["Ordem B", "Ordem A", "Ordem C"], str(o))
+check("setlists: ordem livre arrumada com ▲", o == ["Ordem A", "Ordem C", "Ordem B"], str(o))
 
 # Pastas do Início
 o = order_of(F)
@@ -187,17 +205,14 @@ check("pastas: A–Z", o == ["OrdemAlfa", "OrdemMeio", "OrdemZeta"], str(o))
 sort_by("Pastas", "Nome (Z–A)")
 o = order_of(F)
 check("pastas: Z–A", o == ["OrdemZeta", "OrdemMeio", "OrdemAlfa"], str(o))
-order_of(F)
-tap("OrdemZeta", exact=True, wait=2.5)
+open_in_home("OrdemZeta")
 home()
-order_of(F)
-tap("OrdemAlfa", exact=True, wait=2.5)
+open_in_home("OrdemAlfa")
 home()
 sort_by("Pastas", "Usados por último")
 o = order_of(F)
 check("pastas: usadas por último", o == ["OrdemAlfa", "OrdemZeta", "OrdemMeio"], str(o))
-tap("Ordenar Pastas", exact=True)
-tap("Arrumar a ordem livre…")
+sort_by("Pastas", "Arrumar a ordem livre…")
 tap("Descer OrdemAlfa", exact=True)
 tap("OK", exact=True)
 o = order_of(F)
@@ -208,7 +223,7 @@ sh(f"am force-stop {PKG}")
 sh(f"am start -n {PKG}/.MainActivity")
 time.sleep(6)
 o1, o2 = order_of(S), order_of(F)
-check("a ordem fica guardada ao reabrir o app", o1 == ["Ordem B", "Ordem A", "Ordem C"] and o2 == ["OrdemZeta", "OrdemAlfa", "OrdemMeio"], f"{o1} {o2}")
+check("a ordem fica guardada ao reabrir o app", o1 == ["Ordem A", "Ordem C", "Ordem B"] and o2 == ["OrdemZeta", "OrdemAlfa", "OrdemMeio"], f"{o1} {o2}")
 sort_by("Setlists", "Ordem livre (você arruma)")
 sort_by("Pastas", "Ordem livre (você arruma)")
 for f in F:

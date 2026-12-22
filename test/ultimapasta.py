@@ -172,7 +172,7 @@ sh("input keyevent 4"); time.sleep(1)
 
 # 4) Juntar em um PDF usa a mesma memória: a pasta das imagens não está na lista dele, então aparece em cima
 C = f"{A}/Casamentos"
-sh(f'mkdir -p "{C}"; cp "{IMG}/01.png" "{C}/UltimaA - Teste.png"; cp "{IMG}/02.png" "{C}/UltimaB - Teste.png"')
+sh(f'mkdir -p "{C}"; cp "{IMG}/01.png" "{C}/0 UltimaA - Teste.png"; cp "{IMG}/02.png" "{C}/0 UltimaB - Teste.png"')
 sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --es pasta "{C}"')
 time.sleep(6)
@@ -195,5 +195,5 @@ tap("Agora não", exact=True)
 made = sh(f'ls "{IMG}" | grep -c "Casamentos"').strip()
 check("Juntar: sem mexer, salvou no último local usado", made == "1", made)
 
-sh(f'rm -rf "{IMG}"; rm -f "{C}"/UltimaA* "{C}"/UltimaB* "{DOCS}"/UltimaImgs*.pdf')
+sh(f'rm -rf "{IMG}"; rm -f "{C}"/"0 UltimaA"* "{C}"/"0 UltimaB"* "{DOCS}"/UltimaImgs*.pdf')
 print("==== FIM ULTIMA PASTA")
