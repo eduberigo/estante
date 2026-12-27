@@ -11,6 +11,14 @@ adb shell mkdir -p "/sdcard/Partituras/Casamentos"
 for f in test/pdfs/*; do adb push "$f" "/sdcard/Partituras/Casamentos/" >/dev/null; done
 adb shell "rm -rf /sdcard/Documents/Estante"
 adb logcat -b crash -c
+# Emulador recém-ligado: espera acomodar e fecha o aviso "Pixel Launcher isn't responding", se houver.
+sleep 45
+for i in 1 2 3 4; do
+  adb shell uiautomator dump /sdcard/a.xml >/dev/null 2>&1
+  b=$(adb shell cat /sdcard/a.xml 2>/dev/null | grep -o 'text="Wait"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' | grep -o 'bounds=.*' | grep -o '[0-9]*' | tr '\n' ' ')
+  [ -z "$b" ] && break
+  set -- $b; echo "   (fechando aviso do emulador)"; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 15
+done
 mostra_crash() { c=$(adb logcat -b crash -d | grep -A12 "estante" | head -40); [ -n "$c" ] && { echo "==== CRASH DO APP"; echo "$c"; }; return 0; }
 if [ -n "$SO" ]; then for t in ${SO//,/ }; do python3 -u test/$t.py 2>&1 | tee out/$t.txt; done; mostra_crash; exit 0; fi
 python3 -u test/semperda.py 2>&1 | tee out/semperda.txt
