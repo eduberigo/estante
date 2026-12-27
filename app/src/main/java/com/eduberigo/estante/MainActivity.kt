@@ -95,6 +95,18 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> i.data
             else -> null
         }
+        // Lista de músicas em texto → "Setlists de uma lista".
+        if (i?.type?.startsWith("text/") == true || (i?.action == Intent.ACTION_VIEW && uri?.path?.endsWith(".txt", true) == true)) {
+            val name = uri?.let { u ->
+                try {
+                    contentResolver.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                } catch (e: Exception) { null } ?: u.lastPathSegment?.substringAfterLast('/')
+            }
+            val t = uri?.let { ListImport.read(this, it) } ?: i?.getStringExtra(Intent.EXTRA_TEXT)
+            if (t.isNullOrBlank()) android.widget.Toast.makeText(this, "Não consegui ler esse texto", android.widget.Toast.LENGTH_LONG).show()
+            else { ListImport.close(); ListImport.open(t, name) }
+            return
+        }
         if (uri != null) Incoming.receive(this, uri)
     }
 

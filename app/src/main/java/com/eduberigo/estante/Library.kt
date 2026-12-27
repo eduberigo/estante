@@ -159,6 +159,23 @@ class Library(ctx: Context) {
         return s
     }
 
+    /**
+     * Cria vários setlists de uma vez, na pasta [folder] (grava uma vez só). Se já houver um com o mesmo nome
+     * nessa pasta, as músicas dele são trocadas. Devolve quantos.
+     */
+    fun importLists(lists: List<Pair<String, List<SetItem>>>, folder: String?): Int {
+        val f = folder?.let { createFolder(it) }
+        val all = setlists.toMutableList()
+        for ((name, items) in lists) {
+            val i = all.indexOfFirst { it.name == name && it.folder == f }
+            if (i >= 0) all[i] = all[i].copy(items = items)
+            else all.add(Setlist(UUID.randomUUID().toString(), name, items, f))
+        }
+        setlists = all
+        saveSetlists()
+        return lists.size
+    }
+
     fun rename(id: String, name: String) = update(id) { it.copy(name = name.trim().ifEmpty { it.name }) }
 
     fun delete(id: String) {

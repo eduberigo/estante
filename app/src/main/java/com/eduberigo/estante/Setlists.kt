@@ -529,7 +529,7 @@ fun SetlistItemDialog(
 }
 
 @Composable
-fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, extra: Pair<String, () -> Unit>? = null, onConfirm: (String) -> Unit) {
     // Nome atual já selecionado: digitar substitui; tocar no campo permite editar só um pedaço.
     var field by remember {
         mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(0, initial.length)))
@@ -541,6 +541,7 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm:
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
+            Column {
             OutlinedTextField(
                 value = field,
                 onValueChange = { field = it },
@@ -548,6 +549,8 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm:
                 placeholder = { Text("Ex.: Casamento Ana e Pedro") },
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
+            if (extra != null) TextButton(onClick = extra.second) { Text(extra.first) }
+            }
         },
         confirmButton = {
             TextButton(enabled = text.isNotBlank(), onClick = { onConfirm(text) }) { Text("OK") }

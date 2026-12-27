@@ -600,6 +600,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var backBtnPref by remember { mutableStateOf(Prefs(ctx).readerBackButton) }
     var searchBtnPref by remember { mutableStateOf(Prefs(ctx).readerSearchButton) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var indexExport by remember { mutableStateOf(false) }
     var pageAnimPref by remember { mutableIntStateOf(Prefs(ctx).pageAnim) }
 
     /** Depois de apagar/mover/renomear/criar: índice da busca atualizado. */
@@ -1431,13 +1432,28 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             )
         }
         if (newSetlist) {
-            NameDialog("Novo setlist", "", onDismiss = { newSetlist = false }) { name ->
+            NameDialog(
+                "Novo setlist", "", onDismiss = { newSetlist = false },
+                extra = "Criar de uma lista de músicas…" to { newSetlist = false; ListImport.open() },
+            ) { name ->
                 newSetlist = false
                 val s = lib.create(name)
                 state.openSet(s.id)
             }
         }
         SetlistSelectionDialogs(state, lib)
+        if (ListImport.text != null) androidx.compose.runtime.key(ListImport.text) {
+            ListImportScreen(state, lib) { n, folder ->
+                if (state.searching) state.closeSearch()
+                state.goHome()
+                // Confere na hora: marca as que faltam e atualiza a lista em Documentos/Estante.
+                state.indexVersion++
+                scope.launch {
+                    snack.showSnackbar((if (n == 1) "Setlist criado" else "$n setlists criados") + if (folder.isNotEmpty()) " na pasta \"$folder\"" else "")
+                }
+            }
+        }
+        if (indexExport) IndexExportDialog(state, lib) { indexExport = false }
 
         setItem?.let { (e, i) ->
             SetlistItemDialog(
@@ -1473,6 +1489,12 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                 "Ligado: \"ship\" não acha \"Friendship\"",
                                 checked = state.searchWhole,
                             ) { state.updateSearchWhole(!state.searchWhole) },
+                        ),
+                    ),
+                    SettingSection(
+                        "Setlists",
+                        listOf(
+                            SettingItem("Criar setlists de uma lista de músicas…", "Cole o texto ou abra um .txt; o app acha as partituras", onClick = go { ListImport.open() }),
                         ),
                     ),
                     SettingSection(
@@ -1531,6 +1553,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                             },
                             SettingItem("Lixeira…", onClick = go { trashOpen = true }),
                             SettingItem("Backup…", onClick = go { backup = true }),
+                            SettingItem("Exportar a lista da biblioteca…", "Nomes, pastas e tamanhos, sem as partituras", onClick = go { indexExport = true }),
                         ),
                     ),
                     SettingSection(
