@@ -376,8 +376,23 @@ for i, l in enumerate(SONGS):
 shutil.copy("out/base.pdf", "out/lt/Arranjo Especial.pdf")
 sh(f'rm -rf "{D}"'); adb("push", "out/lt", D, timeout=200)
 adb("push", "test/lista-7dias.txt", "/sdcard/Download/Cruzeiro 7 dias.txt")
+# Cartão de memória (disco virtual do Android) com 3 das que faltam
+sh("sm set-virtual-disk true"); time.sleep(6)
+disk = sh("sm list-disks").strip().splitlines()
+card = ""
+if disk:
+    sh(f"sm partition {disk[-1].strip()} public"); time.sleep(12)
+    vol = re.search(r"public:\S+ mounted (\S+)", sh("sm list-volumes all"))
+    card = f"/storage/{vol.group(1)}" if vol else ""
+print("   cartão:", disk, card, sh("sm list-volumes all").split("\n")[:5])
+nocartao = [l for l in SONGS if l not in tem][3:6]
+if card:
+    sh(f"mkdir -p {card}/Livros")
+    for l in nocartao:
+        sh(f'cp "{D}/Arranjo Especial.pdf" "{card}/Livros/{re.sub(chr(39), "", l).replace(" / ", " ")}.pdf"')
+    print("   ", sh(f"ls {card}/Livros").split("\n"))
 sh(f"am force-stop {PKG}")
-sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{D}"'); time.sleep(15)
+sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{D}{"|" + card + "/Livros" if card else ""}"'); time.sleep(15)
 sh(f'am start -n {PKG}/.MainActivity -a android.intent.action.VIEW -t text/plain -d "file:///sdcard/Download/Cruzeiro%207%20dias.txt"'); time.sleep(14)
 t = texts(); shot("lista-conferir")
 res = next((v for v in t if "músicas:" in v), "")
@@ -388,6 +403,14 @@ falta = sum(1 for l in SONGS if l not in tem)
 check("abre o .txt e lê 28 setlists e 308 músicas", v[:2] == [28, 308], res)
 check("acha as que existem e só elas", v[4] == falta and v[2] + v[3] == 308 - falta, f"faltam de verdade {falta}")
 check("a pasta vem com o nome do arquivo", any(x == "Cruzeiro 7 dias" for x in t))
+if card:
+    check("por padrão não usa o cartão", tap("Procurar também no cartão", exact=True, wait=6))
+    r2 = next((v for v in texts() if "músicas:" in v), "")
+    check("com o cartão ligado, acha as 3 que estão lá", f"{falta - 3} não achei" in r2, r2)
+    tap("✓ Com o cartão", exact=True, wait=6)
+    check("desligando, volta", f"{falta} não achei" in next((v for v in texts() if "músicas:" in v), ""))
+else:
+    check("cartão virtual montado", False, "não deu para testar o cartão")
 # escolher à mão uma das que faltam
 tap("Não achei (", wait=2)
 alvo = next(l for l in SONGS if l not in tem)
@@ -422,12 +445,18 @@ check("+ Novo oferece criar de uma lista", tap("Criar de uma lista de músicas�
 check("tela para colar ou abrir", node(dump(), "Colar", exact=True) is not None and node(dump(), "Abrir arquivo .txt…", exact=True) is not None)
 sh("input keyevent 4"); time.sleep(1.5)
 # exportar a lista da biblioteca
-cfg("Exportar a lista da biblioteca", wait=10); shot("exportar")
+cfg("Exportar a lista da biblioteca", wait=3)
+if card:
+    check("pergunta se inclui o cartão", tap("Só a memória interna", exact=True, wait=8))
+else:
+    time.sleep(7)
+shot("exportar")
 check("lista da biblioteca pronta", node(dump(), "Lista pronta", exact=True) is not None)
 adb("pull", "/sdcard/Documents/Estante/Estante - lista da biblioteca.zip", "out/lista.zip")
 try:
     z = zipfile.ZipFile("out/lista.zip"); tsv = z.read("arquivos.tsv").decode().splitlines(); st = z.read("setlists.tsv").decode().splitlines()
     lt = [x for x in tsv if "/ListaTeste/" in x]
+    check("lista exportada sem o cartão", not any("/Livros/" in x for x in tsv))
     check("exporta todos os arquivos, tamanhos e setlists", len(lt) == len(set(tem.values())) + 1 and len(st) == 309 and int(lt[0].split("\t")[1]) > 0, f"{len(tsv) - 1} arquivos, {len(st) - 1} posições")
 except Exception as e:
     check("exporta todos os arquivos, tamanhos e setlists", False, str(e))

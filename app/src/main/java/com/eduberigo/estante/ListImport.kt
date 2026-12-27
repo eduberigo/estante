@@ -186,6 +186,9 @@ fun ListImportScreen(state: ExplorerState, lib: Library, onDone: (Int, String) -
     }
 }
 
+/** Está no cartão de memória (ou pen drive)? A memória interna é /storage/emulated/… */
+internal fun onCard(p: String) = p.startsWith("/storage/") && !p.startsWith("/storage/emulated/") && !p.startsWith("/storage/self/")
+
 private class Review(val blocks: List<ListBlock>, val found: Map<ListSong, ListMatchResult>)
 
 @Composable
@@ -199,7 +202,11 @@ private fun ListReview(state: ExplorerState, lib: Library, text: String, modifie
             ?: ("Lista " + SimpleDateFormat("dd-MM", Locale.ROOT).format(Date())))
     }
     var keepMissing by remember { mutableStateOf(true) }
-    val review by produceState<Review?>(null, text) {
+    // Por padrão só a memória interna: no cartão estão as páginas soltas de songbooks.
+    var card by remember { mutableStateOf(false) }
+    var hasCard by remember { mutableStateOf(false) }
+    val review by produceState<Review?>(null, text, card) {
+        value = null
         value = withContext(Dispatchers.Default) {
             // Logo depois de abrir o app o índice pode ainda estar carregando.
             var n = 0
@@ -207,10 +214,12 @@ private fun ListReview(state: ExplorerState, lib: Library, text: String, modifie
             val blocks = ListParser.parse(text)
             val opens = lib.opened.groupingBy { it.path }.eachCount()
             val stars = Ratings.map
-            val paths = SearchIndex.allPaths()
+            val every = SearchIndex.allPaths()
+            hasCard = every.any { onCard(it) }
+            val paths = if (card) every else every.filter { !onCard(it) }
             val m = ListMatcher(paths) { p -> (opens[p] ?: 0).coerceAtMost(15) + (stars[p] ?: 0) * 2 }
             val known = ListImport.choices(ctx)
-            val all = paths.toHashSet()
+            val all = every.toHashSet()
             val res = m.findAll(blocks).mapValues { (s, r) ->
                 val k = known[ListImport.songKey(s)]
                 if (k != null && k in all) ListMatchResult(MatchLevel.SURE, k, (listOf(k) + r.options).distinct(), "escolhida por você") else r
@@ -258,6 +267,7 @@ private fun ListReview(state: ExplorerState, lib: Library, text: String, modifie
             listOf("Todas (${songs.size})", "Conferir ($check)", "Não achei ($none)").forEachIndexed { i, l ->
                 FilterChip(selected = filter == i, onClick = { filter = i }, label = { Text(l) })
             }
+            if (hasCard) FilterChip(selected = card, onClick = { card = !card }, label = { Text(if (card) "✓ Com o cartão" else "Procurar também no cartão") })
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             rv.blocks.forEach { b ->
@@ -412,14 +422,14 @@ private fun SmallThumb(path: String) {
  * caminho, tamanho, data, estrelas, vezes aberta e tocada, anotações e setlists.
  */
 object IndexExport {
-    suspend fun make(ctx: Context, lib: Library, roots: List<File>, onProgress: (Int, Int) -> Unit): File = withContext(Dispatchers.IO) {
+    suspend fun make(ctx: Context, lib: Library, roots: List<File>, card: Boolean, onProgress: (Int, Int) -> Unit): File = withContext(Dispatchers.IO) {
         val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "Estante").apply { mkdirs() }
         val out = File(dir, "Estante - lista da biblioteca.zip")
         val opened = lib.opened.groupingBy { it.path }.eachCount()
         val played = lib.history.groupingBy { it.path }.eachCount()
         val inSets = HashMap<String, MutableList<String>>()
         lib.setlists.forEach { s -> s.items.forEach { inSets.getOrPut(it.path) { mutableListOf() }.add(s.name) } }
-        val paths = SearchIndex.allPaths()
+        val paths = SearchIndex.allPaths().filter { card || !onCard(it) }
         fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ')
         java.util.zip.ZipOutputStream(out.outputStream().buffered()).use { z ->
             val w = z.bufferedWriter()
@@ -458,9 +468,12 @@ fun IndexExportDialog(state: ExplorerState, lib: Library, onDismiss: () -> Unit)
     val ctx = LocalContext.current
     var progress by remember { mutableStateOf("Preparando…") }
     var made by remember { mutableStateOf<File?>(null) }
-    LaunchedEffect(Unit) {
+    // null = ainda perguntando (só pergunta se houver arquivos no cartão)
+    var card by remember { mutableStateOf(if (SearchIndex.allPaths().any { onCard(it) }) null else false) }
+    LaunchedEffect(card) {
+        val c = card ?: return@LaunchedEffect
         try {
-            made = IndexExport.make(ctx, lib, state.searchRoots(Fs.volumes(ctx))) { a, b -> progress = "$a de $b arquivos" }
+            made = IndexExport.make(ctx, lib, state.searchRoots(Fs.volumes(ctx)), c) { a, b -> progress = "$a de $b arquivos" }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -468,6 +481,16 @@ fun IndexExportDialog(state: ExplorerState, lib: Library, onDismiss: () -> Unit)
         }
     }
     val f = made
+    if (card == null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Exportar a lista da biblioteca") },
+            text = { Text("Quais arquivos entram na lista?") },
+            confirmButton = { TextButton(onClick = { card = false }) { Text("Só a memória interna") } },
+            dismissButton = { TextButton(onClick = { card = true }) { Text("Tudo, com o cartão") } },
+        )
+        return
+    }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (f == null) "Fazendo a lista da biblioteca…" else "Lista pronta") },
