@@ -427,7 +427,7 @@ nomes = [(b["name"], i["path"], i.get("name")) for b in s for i in b["items"]]
 check("308 músicas, na mesma ordem", len(nomes) == 308)
 for l, (_, path, nm) in zip(SONGS, nomes):
     f = path.split("/")[-1]
-    ok = (f == "Arranjo Especial.pdf") if l == alvo else (f == tem[l] if l in tem else "Partituras que faltam" in path and nm == l)
+    ok = (f == "Arranjo Especial.pdf") if l == alvo else (f == tem[l] if l in tem else nm == l and ("Partituras que faltam" in path or "/Livros/" in path))   # /Livros/: nome igual achado depois no cartão
     if not ok:
         erro.append((l, f))
 check("cada música com a partitura certa; as que faltam guardam o lugar", not erro, str(erro[:6]))
