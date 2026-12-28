@@ -196,7 +196,7 @@ object Copies {
                     val dirs = HashSet<File>()
                     var done = 0
                     // Cada cópia fica no armazenamento onde já estava (só troca de pasta, sem copiar dados).
-                    for ((root, part) in chosen.groupBy { c -> Fs.volumeOf(File(c.extra.dir), volumes)?.dir ?: found.dirs.first().parentFile!! }) {
+                    for ((root, part) in chosen.groupBy { c -> rootOf(c.extra.dir, volumes, found.dirs) }) {
                         val run = File(File(root, FOLDER), stamp)
                         if (!run.mkdirs()) throw IllegalStateException("não consegui criar a pasta $FOLDER")
                         made.add(run)
@@ -263,6 +263,12 @@ object Copies {
             }
         }
     }
+
+    /** Raiz do armazenamento onde o arquivo está: a cópia separada nunca muda de armazenamento. */
+    private fun rootOf(dir: String, volumes: List<Volume>, tops: List<File>): File =
+        Fs.volumeOf(File(dir), volumes)?.dir
+            ?: File("/sdcard").takeIf { dir.startsWith("/sdcard/") }
+            ?: tops.first { dir == it.path || dir.startsWith(it.path + "/") }.parentFile!!
 
     /**
      * Pastas da memória interna em que alguma música (PDF) sai e a que fica está noutra pasta: nome → arquivos, na ordem.
