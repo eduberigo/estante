@@ -394,7 +394,7 @@ sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{R}" --es setl
 cfg("Separar cópias", wait=4)
 t = texts(); shot("copias-escolha")
 check("oferece a pasta do cartão", any(v == "Cartão › " + "" or "chalezinho" in v for v in t), str(t[:8]))
-tap("chalezinho", wait=8)
+tap("Cartão › chalezinho", exact=True, wait=8)
 t = texts(); shot("copias-achou")
 res = next((v for v in t if "repetidos:" in v), "")
 print("  ", res, "|", next((v for v in t if v.startswith("De ")), ""))
@@ -420,7 +420,7 @@ sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(1
 idx = sh(f"cat {FILES}/index2.txt")
 check("as separadas não voltam para a busca", "Estante-Duplicadas" not in idx)
 # segunda vez: nada a separar
-cfg("Separar cópias", wait=4); tap("chalezinho", wait=7)
+cfg("Separar cópias", wait=4); tap("Cartão › chalezinho", exact=True, wait=7)
 check("de novo: nenhuma cópia", any("Nenhuma cópia idêntica" in v for v in texts()), str(texts()[:5]))
 tap("Voltar", exact=True, wait=3)
 check("devolver tudo", tap("Devolver tudo", exact=True, wait=2)); tap("Devolver", exact=True, wait=8); shot("copias-devolveu")
