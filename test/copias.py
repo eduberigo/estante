@@ -428,6 +428,8 @@ check("tudo voltou ao que era", ls(R) == antes, f"{len(ls(R))} de {len(antes)}")
 # "Unificar cópias" → "Decidir tudo por mim": biblioteca inteira (cartão + memória interna), sem escolher nada
 V = f"{A}/Evento Ana"
 sh(f'rm -rf "{V}"; mkdir -p "{V}"; cp "{A}/Casamentos/Perfect - Ed Sheeran - X - pop - G - 95.pdf" "{A}/Casamentos/Garota de Ipanema - Tom Jobim - X - brasil bossa - F - 130.pdf" "{V}/"')
+# (o teste copia como root: devolve o dono normal, senão o Android não deixa o app mover)
+print("   ", sh(f'ls -ln "/data/media/0/Partituras/"; chown -R $(stat -c %u:%g /data/media/0/Partituras/Casamentos) "/data/media/0/Partituras/Evento Ana"; chmod -R 2770 "/data/media/0/Partituras/Evento Ana"; ls -lnd /data/media/0/Partituras/*').replace("\n", " | "))
 casa = ls(f"{A}/Casamentos")
 sh(f"am force-stop {PKG}")
 sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{R}|{A}/Casamentos|{V}"'); time.sleep(12)
