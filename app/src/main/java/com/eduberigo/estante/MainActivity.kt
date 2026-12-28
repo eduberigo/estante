@@ -384,6 +384,7 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
                 st.addLibrary(it)
             }
             activity.intent?.getStringExtra("pasta")?.let { st.navigate(File(it)) }
+            activity.intent?.getStringExtra("buscar")?.let { st.searching = true; st.query = it }
             // O Android fechou o app com "Unificar cópias" aberto: volta para lá.
             if (prefs.unifyOpen && activity.intent?.getStringExtra("pasta") == null) st.openDup()
         }
