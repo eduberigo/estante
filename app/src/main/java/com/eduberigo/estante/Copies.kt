@@ -297,6 +297,11 @@ object Copies {
 
 private fun short(p: String) = p.removePrefix("/storage/emulated/0/").replace(Regex("^/storage/[^/]+/"), "Cartão/").replace("/", " › ")
 
+private val systemDirs = setOf(
+    Copies.FOLDER, "Estante-Lixeira", "Android", "LOST.DIR", "DCIM", "Alarms", "Audiobooks", "Movies", "Music", "Notifications",
+    "Pictures", "Podcasts", "Recordings", "Ringtones",
+)
+
 /** Tela "Separar cópias idênticas". [start] = pasta já escolhida (segurar o dedo numa pasta). */
 @Composable
 fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, start: File?, onReindex: () -> Unit, onDismiss: () -> Unit) {
@@ -315,7 +320,7 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
         folders = withContext(Dispatchers.IO) {
             // Pastas do cartão (e da raiz do aparelho com nome de acervo) e as da biblioteca.
             val card = volumes.filter { !it.dir.path.startsWith("/storage/emulated") }
-                .flatMap { v -> v.dir.listFiles { f -> f.isDirectory && !f.name.startsWith(".") && f.name !in setOf(Copies.FOLDER, "Estante-Lixeira", "Android", "LOST.DIR", "DCIM") }?.toList() ?: emptyList() }
+                .flatMap { v -> v.dir.listFiles { f -> f.isDirectory && !f.name.startsWith(".") && f.name !in systemDirs }?.toList() ?: emptyList() }
             (listOfNotNull(start) + card.sortedBy { it.name.lowercase() } + state.library.map(::File).filter { it.isDirectory }).distinctBy { it.path }
         }
     }
@@ -334,6 +339,11 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
                                 "\"${Copies.FOLDER}\", no mesmo armazenamento. Nada é apagado e dá para devolver tudo.",
                             style = MaterialTheme.typography.bodyMedium,
                         )
+                        if (runs.isNotEmpty()) {
+                            Text("Já separadas", style = MaterialTheme.typography.titleMedium)
+                            runs.forEach { r -> RunRow(state, r, onReindex) }
+                            HorizontalDivider()
+                        }
                         Text("Qual pasta?", style = MaterialTheme.typography.titleMedium)
                         folders.forEach { f ->
                             OutlinedButton(onClick = { Copies.scan(ctx, f) }, modifier = Modifier.fillMaxWidth()) { Text(short(f.path), modifier = Modifier.weight(1f)) }
@@ -342,11 +352,6 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
                             "Outra pasta: no navegador, segure o dedo nela e escolha \"Separar cópias idênticas…\".",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (runs.isNotEmpty()) {
-                            HorizontalDivider()
-                            Text("Já separadas", style = MaterialTheme.typography.titleMedium)
-                            runs.forEach { r -> RunRow(state, r, onReindex) }
-                        }
                     }
                     is Copies.Step.Working -> Column(Modifier.weight(1f).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text(st.text, style = MaterialTheme.typography.titleMedium)
@@ -424,7 +429,7 @@ private fun FoundView(state: ExplorerState, lib: Library, volumes: List<Volume>,
             if (list.isEmpty()) Text("Nenhuma cópia idêntica em ${short(st.dir.path)}.", style = MaterialTheme.typography.titleMedium)
             else Text("${list.size} livros e músicas repetidos: $files arquivos, ${Fs.humanSize(bytes)}.", style = MaterialTheme.typography.titleMedium)
             Text(
-                "De ${st.files} arquivos olhados." + if (st.result.partial.isNotEmpty()) " Mais ${st.result.partial.size} parecidos, mas não iguais por inteiro: ficam onde estão." else "",
+                "De ${st.files} arquivos olhados." + if (st.result.partial.isNotEmpty()) st.result.partial.size.let { n -> if (n == 1) " Mais 1 parecido, mas não igual por inteiro: fica onde está." else " Mais $n parecidos, mas não iguais por inteiro: ficam onde estão." } else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
