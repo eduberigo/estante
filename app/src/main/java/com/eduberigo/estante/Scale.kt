@@ -57,6 +57,13 @@ import androidx.core.view.WindowCompat
 private fun scaled(d: Density, content: (@Composable () -> Unit)?): (@Composable () -> Unit)? =
     content?.let { c -> @Composable { CompositionLocalProvider(LocalDensity provides d, content = c) } }
 
+private fun lightBars(w: android.view.Window, view: android.view.View, light: Boolean) {
+    WindowCompat.getInsetsController(w, view).apply {
+        isAppearanceLightStatusBars = light
+        isAppearanceLightNavigationBars = light
+    }
+}
+
 /** [scroll]: numa tela baixa ou com letra grande, a janela inteira rola (nada fica fora da tela). */
 @Composable
 fun Dialog(
@@ -86,10 +93,14 @@ fun FullDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
         val w = (view.parent as? DialogWindowProvider)?.window
         if (w != null) SideEffect {
             w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-            WindowCompat.getInsetsController(w, view).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
+            // No Android 15 a janela começava abaixo da barra de status, mas com a altura da tela inteira:
+            // o rodapé saía por baixo. Sem isto (fitInsetsTypes = 0) ela não ocupa a tela toda.
+            w.attributes = w.attributes.apply {
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }
+            w.setDimAmount(0f)
+            lightBars(w, view, !dark)
         }
         CompositionLocalProvider(LocalDensity provides d) {
             Surface(Modifier.fillMaxSize()) {
@@ -158,10 +169,13 @@ object ViewSizes {
 @Composable
 fun ViewPanel(state: ExplorerState, bigScreen: Boolean, onDismiss: () -> Unit) {
     androidx.compose.ui.window.Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        val w = (LocalView.current.parent as? DialogWindowProvider)?.window
+        val view = LocalView.current
+        val dark = isSystemInDarkTheme()
+        val w = (view.parent as? DialogWindowProvider)?.window
         if (w != null) SideEffect {
             w.setGravity(Gravity.BOTTOM)
             w.setDimAmount(0f)
+            lightBars(w, view, !dark)
         }
         val screen = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
         Surface(
