@@ -6,6 +6,16 @@ import java.io.File
 
 /** Copiar, mover e mandar para a lixeira. Apagar nunca é definitivo: vai para a pasta Estante-Lixeira. */
 object FileOps {
+    /** Muda o nome ou a pasta. Só maiúsculas diferentes: o Android ignora a troca direta, então passa por um nome provisório. */
+    fun rename(a: File, b: File): Boolean {
+        if (a.path == b.path || !a.path.equals(b.path, ignoreCase = true)) return a.renameTo(b)
+        val t = File(a.parentFile, ".estante-" + a.name)
+        if (!a.renameTo(t)) return false
+        if (t.renameTo(b)) return true
+        t.renameTo(a)
+        return false
+    }
+
     data class Report(
         val done: Int,
         val failed: List<String>,

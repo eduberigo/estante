@@ -443,6 +443,8 @@ object Meta {
         "forro", "forró", "sertanejo", "tango", "bolero", "valsa", "waltz", "ballad",
     )
 
+    fun isKey(p: String) = keyRe.matches(p.trim())
+
     data class Info(val artist: String?, val title: String, val genre: String?, val key: String?, val bpm: Int?)
 
     private fun normKey(p: String): String {
@@ -460,7 +462,7 @@ object Meta {
         val genre = raw.firstOrNull { p ->
             val low = p.lowercase()
             low in genres || low.startsWith("brasil ") || low.startsWith("jazz ")
-        }?.lowercase()
+        }?.lowercase() ?: raw.drop(2).firstOrNull { Album.full(it) == null && Album.isGenre(it) }?.lowercase()
         val g = guess(name)
         return Info(g.artist, g.title, genre, key, bpm)
     }
@@ -478,9 +480,10 @@ object Meta {
         val n = name.replace(leadingId, "").replace(trailingCopy, "").trim()
         val raw = if (n.contains(" - ")) n.split(" - ") else listOf(n.replace('_', ' '))
         val all = raw.map { it.trim() }.filter { it.isNotEmpty() }
-        val useful = all.filter { p ->
+        val album = if (raw.size >= 3) Album.inName(n) else null
+        val useful = all.filterIndexed { i, p ->
             val low = p.lowercase()
-            !keyRe.matches(p) && !bpmRe.matches(p) && !longNum.matches(p) &&
+            !(i > 0 && album != null && (p == album || Album.full(p) != null)) && !keyRe.matches(p) && !bpmRe.matches(p) && !longNum.matches(p) &&
                 low !in genres && !low.startsWith("brasil ") && !low.startsWith("jazz ")
         }
         return useful to all.size

@@ -614,6 +614,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var prepare by remember { mutableStateOf<List<String>?>(null) }
     var backup by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Entry?>(null) }
+    var details by remember { mutableStateOf<Entry?>(null) }
     var bulk by remember { mutableStateOf(false) }
     var pedalTest by remember { mutableStateOf(false) }
     var excludedOpen by remember { mutableStateOf(false) }
@@ -770,6 +771,29 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
 
     val roots = remember(state.library, volumes) { state.searchRoots(volumes) }
     val rootsKey = roots.joinToString("|") { it.absolutePath }
+
+    /** Troca o nome de um arquivo ou pasta (a extensão fica); setlists, anotações e estrelas acompanham. */
+    fun renameFile(f: File, newName: String) {
+        val ext = if (f.isFile && f.extension.isNotEmpty()) "." + f.extension else ""
+        val clean = newName.trim().replace(Regex("[\\/:*?\"<>|]"), "-")
+        val dst = File(f.parentFile, clean + ext)
+        when {
+            clean.isEmpty() || dst.absolutePath == f.absolutePath -> Unit
+            dst.exists() && !dst.path.equals(f.path, ignoreCase = true) -> Toast.makeText(ctx, "Já existe \"${dst.name}\" nesta pasta", Toast.LENGTH_LONG).show()
+            FileOps.rename(f, dst) -> {
+                relinkAll(mapOf(f.absolutePath to dst.absolutePath))
+                announce("Renomeado para \"${dst.name}\"", Act.Renamed(f.absolutePath, dst.absolutePath))
+                if (state.selected?.path == f.absolutePath) state.selected = Fs.entry(dst)
+                state.reloadTick++
+                if (state.searching) {
+                    state.results = state.results.map { if (it.path == f.absolutePath) Fs.entry(dst) else it }
+                    state.resultsPart = state.resultsPart.map { if (it.path == f.absolutePath) Fs.entry(dst) else it }
+                }
+                scope.launch { SearchIndex.ensure(ctx, roots, force = true) { }; state.indexVersion++ }
+            }
+            else -> Toast.makeText(ctx, "Não foi possível renomear", Toast.LENGTH_LONG).show()
+        }
+    }
 
     // Índice em segundo plano: deixa a busca pronta e ajuda a estimar artistas.
     LaunchedEffect(rootsKey) {
@@ -1414,37 +1438,16 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         if (backup) BackupDialog(state, volumes) { backup = false }
         renaming?.let { e ->
             val f = e.file
-            val ext = if (f.isFile && f.extension.isNotEmpty()) "." + f.extension else ""
             NameDialog(
-                "Renomear" + if (ext.isNotEmpty()) " (a extensão $ext é mantida)" else "",
+                "Renomear" + if (f.isFile && f.extension.isNotEmpty()) " (a extensão .${f.extension} é mantida)" else "",
                 if (f.isFile) f.nameWithoutExtension else f.name,
                 onDismiss = { renaming = null },
             ) { newName ->
                 renaming = null
-                val clean = newName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "-")
-                val dst = File(f.parentFile, clean + ext)
-                when {
-                    clean.isEmpty() || dst.absolutePath == f.absolutePath -> Unit
-                    dst.exists() -> Toast.makeText(ctx, "Já existe \"${dst.name}\" nesta pasta", Toast.LENGTH_LONG).show()
-                    f.renameTo(dst) -> {
-                        val moved = mapOf(f.absolutePath to dst.absolutePath)
-                        lib.relink(moved)
-                        AnnStore.relink(ctx, moved)
-                        state.relink(moved)
-                        Excluded.relink(moved)
-                        announce("Renomeado para \"${dst.name}\"", Act.Renamed(f.absolutePath, dst.absolutePath))
-                        if (state.selected?.path == f.absolutePath) state.selected = Fs.entry(dst)
-                        state.reloadTick++
-                        if (state.searching) {
-                            state.results = state.results.map { if (it.path == f.absolutePath) Fs.entry(dst) else it }
-                            state.resultsPart = state.resultsPart.map { if (it.path == f.absolutePath) Fs.entry(dst) else it }
-                        }
-                        scope.launch { SearchIndex.ensure(ctx, roots, force = true) { }; state.indexVersion++ }
-                    }
-                    else -> Toast.makeText(ctx, "Não foi possível renomear", Toast.LENGTH_LONG).show()
-                }
+                renameFile(f, newName)
             }
         }
+        details?.let { e -> DetailsDialog(e.file, onDismiss = { details = null }) { n -> details = null; renameFile(e.file, n) } }
         prepare?.let { ps ->
             PrepareFilesDialog(
                 ps, volumes, lib, state.autoCrop,
@@ -1713,6 +1716,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                     if (!state.inFolder) e.file.parentFile?.let { state.navigate(it) }
                 }) else null,
                 onRename = if (e.file.exists()) ({ actionsEntry = null; renaming = e }) else null,
+                onDetails = if (e.file.isFile) ({ actionsEntry = null; details = e }) else null,
                 onDelete = if (e.file.exists()) ({ actionsEntry = null; confirmDelete = listOf(e.path) }) else null,
                 onAddToSetlist = if (e.kind != Kind.DIR) ({ actionsEntry = null; addToSetlist = e.path }) else null,
                 onPrepare = if (e.kind == Kind.PDF || e.kind == Kind.IMAGE) ({ actionsEntry = null; prepare = listOf(e.path) }) else null,
@@ -1883,6 +1887,7 @@ private fun ActionsDialog(
     onCopy: (() -> Unit)?,
     onMove: (() -> Unit)?,
     onRename: (() -> Unit)?,
+    onDetails: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onAddToSetlist: (() -> Unit)?,
     onPrepare: (() -> Unit)?,
@@ -1944,6 +1949,7 @@ private fun ActionsDialog(
                 if (onMove != null && !storageRoot) ActionRow("Mover para…") { onMove() }
                 if (onCopy != null) ActionRow("Copiar para…") { onCopy() }
                 if (onRename != null && !storageRoot) ActionRow("Renomear…") { onRename() }
+                if (onDetails != null && !storageRoot) ActionRow("Artista, álbum, tom…") { onDetails() }
                 if (onSelect != null) ActionRow("Selecionar vários…") { onSelect() }
                 ActionRow(if (state.isFav(e.path)) "Remover dos favoritos" else "Adicionar aos favoritos") {
                     state.toggleFav(e.path); onDismiss()
@@ -2273,7 +2279,7 @@ private fun ResultsList(state: ExplorerState, onClick: (Entry) -> Unit, onLong: 
     val tokens = remember(state.query) { Fs.norm(state.query).split(' ', '\t').filter { it.isNotBlank() } }
     val tokens2 = remember(state.query2) { Fs.norm(state.query2).split(' ', '\t').filter { it.isNotBlank() } }
     fun refine(l: List<Entry>): List<Entry> = if (tokens2.isEmpty()) l else l.filter { e ->
-        val k = Fs.norm(state.shortFolder(e.file) + " " + e.name)
+        val k = Fs.norm(state.shortFolder(e.file) + " " + e.name + " " + Album.searchText(e.path))
         tokens2.all { if (state.searchWhole) SearchIndex.hasWord(k, it) else k.contains(it) }
     }
     val list = remember(state.results, tokens2, state.searchWhole) { refine(state.results) }
@@ -2284,7 +2290,7 @@ private fun ResultsList(state: ExplorerState, onClick: (Entry) -> Unit, onLong: 
     EntryRows(
         state = state,
         list = list,
-        sub = { state.shortFolder(it.file) },
+        sub = { listOfNotNull(Album.of(it.path), state.shortFolder(it.file)).joinToString(" • ") },
         title = { it.title },
         highlight = tokens + tokens2,
         onClick = onClick,

@@ -30,7 +30,7 @@ object SearchIndex {
         } else {
             path
         }
-        return Item(path, Fs.norm(rel))
+        return Item(path, Fs.norm(rel + " " + Album.searchText(path)))
     }
 
     @Volatile private var freqSig: String? = null
@@ -265,8 +265,11 @@ object SearchIndex {
         val missing = HashSet<String>()
         val whole = ArrayList<Item>()
         val part = ArrayList<Item>()
+        // "New Real Book 2" ou "NRBK2": só as partituras desse livro; o resto que tenha essas palavras vem depois.
+        val album = Album.query(query)
+        val max = if (album != null) 2000 else limit
         for (item in items) {
-            if (whole.size >= limit && (part.size >= limit || !wholeWords)) break
+            if (whole.size >= max && (part.size >= limit || !wholeWords)) break
             if (!tokens.all { item.key.contains(it) }) continue
             if (Excluded.has(item.path)) continue
             // Arquivo apagado ou movido fora do app: some da busca (e do índice).
@@ -274,8 +277,8 @@ object SearchIndex {
                 missing.add(item.path)
                 continue
             }
-            if (!wholeWords || tokens.all { hasWord(item.key, it) }) {
-                if (whole.size < limit) whole.add(item)
+            if (if (album != null) Album.of(item.path) == album else !wholeWords || tokens.all { hasWord(item.key, it) }) {
+                if (whole.size < max) whole.add(item)
             } else if (part.size < limit) {
                 part.add(item)
             }

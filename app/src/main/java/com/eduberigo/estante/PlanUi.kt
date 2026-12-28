@@ -144,11 +144,7 @@ object PlanApply {
                                 if (!sameName && b.exists()) { wait.add(m); continue }
                                 b.parentFile?.mkdirs()
                                 w.write("${m.from}\t${m.to}\n"); w.flush()
-                                val done = if (sameName) {
-                                    // Só maiúsculas/acentos: o Android precisa passar por um nome provisório.
-                                    val t = File(a.parentFile, ".estante-" + a.name)
-                                    a.renameTo(t) && (t.renameTo(b) || !t.renameTo(a))
-                                } else a.renameTo(b)
+                                val done = FileOps.rename(a, b)
                                 if (done) { map[m.from] = m.to; a.parentFile?.let { left.add(it) } } else failed++
                                 if (++n % 50 == 0) withContext(Dispatchers.Main) { step = Step.Working("Organizando…", n, r.ok.size) }
                             }
@@ -192,7 +188,7 @@ object PlanApply {
                         val to = File(a)
                         if (from.exists() && (a.equals(b, ignoreCase = true) || !to.exists())) {
                             to.parentFile?.mkdirs()
-                            if (from.renameTo(to)) { map[b] = a; from.parentFile?.let { left.add(it) } } else bad++
+                            if (FileOps.rename(from, to)) { map[b] = a; from.parentFile?.let { left.add(it) } } else bad++
                         }
                         if (i % 50 == 0) withContext(Dispatchers.Main) { step = Step.Working("Desfazendo…", i, moves.size) }
                     }

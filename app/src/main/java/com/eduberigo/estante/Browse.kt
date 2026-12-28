@@ -29,9 +29,10 @@ import java.io.File
 /** Tipos de navegação por informação tirada do nome do arquivo. */
 enum class BrowseKind(val label: String, val plural: String) {
     ARTIST("Artista", "Artistas"), TITLE("Título", "Títulos"), GENRE("Gênero", "Gêneros"), KEY("Tom", "Tons"),
+    ALBUM("Álbum", "Álbuns e songbooks"),
 }
 
-data class BrowseItem(val path: String, val info: Meta.Info, val artists: List<String>)
+data class BrowseItem(val path: String, val info: Meta.Info, val artists: List<String>, val album: String?)
 
 /** Lê (uma vez por versão do índice) as informações de todos os PDFs das pastas do Início. */
 object BrowseData {
@@ -44,7 +45,7 @@ object BrowseData {
                 .filter { it.endsWith(".pdf", ignoreCase = true) }
                 .map {
                     val inf = Meta.info(File(it).nameWithoutExtension)
-                    BrowseItem(it, inf, inf.artist?.let { a -> Meta.artistsOf(a) }.orEmpty())
+                    BrowseItem(it, inf, inf.artist?.let { a -> Meta.artistsOf(a) }.orEmpty(), Album.of(it))
                 }
             buildNames()
             version = indexVersion
@@ -80,6 +81,7 @@ object BrowseData {
         BrowseKind.TITLE -> listOf(it.info.title)
         BrowseKind.GENRE -> listOf(it.info.genre?.let { g -> nameOf(g) } ?: "(sem gênero no nome)")
         BrowseKind.KEY -> listOf(it.info.key?.let { k -> nameOf(k) } ?: "(sem tom no nome)")
+        BrowseKind.ALBUM -> listOf(it.album ?: "(sem álbum conhecido)")
     }
 }
 
@@ -148,6 +150,7 @@ fun BrowseContent(
                 sub = { e ->
                     val inf = byPath[e.path]?.info
                     listOfNotNull(
+                        byPath[e.path]?.album?.takeIf { kind != BrowseKind.ALBUM },
                         inf?.artist?.takeIf { kind != BrowseKind.ARTIST },
                         inf?.key?.let { k -> "tom $k" },
                         inf?.bpm?.let { b -> "$b bpm" },

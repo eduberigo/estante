@@ -442,6 +442,40 @@ tap("OK", exact=True, wait=2)
 check("desfazer", tap("Desfazer", exact=True, wait=2)); tap("Desfazer plano", exact=True, wait=5); shot("plano-desfeito")
 check("tudo de volta", ls(T) == d1, str(set(ls(T)) ^ set(d1)))
 check("voltou para o app", "formularios" not in sh(f"cat {FILES}/fora-do-app.txt"))
+# --- álbum / songbook
+for d, n in (("jazz", "Autumn Leaves - Joseph Kosma - NRBK2 - jazz - Gm - 120"), ("jazz", "Autumn Leaves - Joseph Kosma - RBK1 - jazz vocal -  -"),
+             ("19,100 Scanned songs/A to Z songs/A SONGS", "Autumn Leaves"), ("jazz", "Blue Bossa - Joe Henderson - NRBK2 - latin - Cm - 140"),
+             ("jazz", "Moanin - Art Blakey - Meu Fichario - jazz - Fm - 130")):
+    pdf(f"out/al/{d}/{n}.pdf", n)
+adb("push", "out/al/.", T, timeout=100)
+sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{T}" --es buscar "autumn leaves"'); time.sleep(12)
+
+
+def busca(q):
+    sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --es buscar "{q}"'); time.sleep(8)
+    return texts()
+
+
+t = busca("autumn leaves"); shot("album-busca")
+check("busca pela música mostra de que edição é cada uma", all(any(v.startswith(a) for v in t) for a in ("New Real Book 2 •", "Real Book 1 •", "19100 Scanned Songs •")), str(t[:20]))
+t = busca("New Real Book 2")
+check("busca pelo songbook acha as dele, mesmo com o código no nome", any("Blue Bossa" in v for v in t) and any("Autumn Leaves" in v for v in t) and sum(v.startswith("New Real Book 2 •") for v in t) == 2 and not any(v.startswith("Real Book 1 •") for v in t), str(t[:20]))
+t = busca("real book 1")
+check("Real Book 1 não mistura com o New Real Book", any(v.startswith("Real Book 1 •") for v in t) and not any(v.startswith("New Real Book") for v in t), str(t[:14]))
+sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(7)
+for _ in range(6):
+    if node(dump(), "Álbuns e songbooks", exact=True) is not None: break
+    sh("input swipe 500 600 500 300 300"); time.sleep(1)
+tap("Álbuns e songbooks", exact=True, wait=4); t = texts(); shot("album-lista")
+check("navegar por álbum", all(x in t for x in ("New Real Book 2", "Real Book 1", "19100 Scanned Songs", "Meu Fichario")), str(t[:30]))
+tap("New Real Book 2", exact=True, wait=3); t = texts()
+check("abre as músicas do álbum", "Blue Bossa" in t and "Autumn Leaves" in t and "Moanin" not in t, str(t[:20]))
+long_tap("Blue Bossa", wait=2.5); tap("Opções", wait=2); tap("Artista, álbum, tom…", exact=True, wait=2.5); hide_ime(); shot("album-detalhes")
+t = texts()
+check("detalhes vêm preenchidos", all(any(x == v for v in t) for x in ("Blue Bossa", "Joe Henderson", "New Real Book 2", "latin", "Cm", "140")), str(t[:30]))
+tap("latin", exact=True, wait=1); sh("input keyevent KEYCODE_MOVE_END"); sh("input text x"); time.sleep(1); hide_ime()
+tap("Gravar", exact=True, wait=4)
+check("grava no nome do arquivo", "./jazz/Blue Bossa - Joe Henderson - New Real Book 2 - latinx - Cm - 140.pdf" in ls(T), str([x for x in ls(T) if "Bossa" in x]))
 crash = adb("logcat", "-d", "-b", "crash")
 check("sem travamento", "com.eduberigo" not in crash, crash[:400])
 sh(f'rm -rf "{T}" /sdcard/Estante-Duplicadas /sdcard/Download/plano.txt')
