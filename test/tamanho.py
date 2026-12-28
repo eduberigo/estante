@@ -465,7 +465,16 @@ tap("Mais", exact=True); tap("Tamanho e visualização…", exact=True); shot("c
 check("celular: painel cabe", node(dump(), "Fechar", exact=True) is not None and node(dump(), "Aumentar: Tela toda", exact=True) is not None)
 sh("input keyevent 4"); time.sleep(1)
 cfg("Separar cópias idênticas"); shot("celular-copias"); sh("input keyevent 4")
-sh("wm size reset; wm density reset")
+# janela comprida com letra grande: rola até o fim e o último item fica acima da barra
+sh("settings put system font_scale 1.5"); time.sleep(3)
+sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --es pasta "{A}/Casamentos"'); time.sleep(7)
+long_tap("Perfect", wait=2.5); tap("Opções", wait=2)
+for _ in range(6):
+    sh("input swipe 540 1700 540 700 300"); time.sleep(0.6)
+shot("celular-opcoes")
+fim = max((int(re.findall(r"\d+", n.get("bounds"))[3]) for n in (dump() or ET.Element("x")).iter("node") if (n.get("text") or "").strip()), default=0)
+check("opções do arquivo: o fim da janela aparece", 0 < fim <= (bars() or 2340), f"{fim}, barra em {bars()}")
+sh("settings put system font_scale 1.0; wm size reset; wm density reset")
 crash = adb("logcat", "-d", "-b", "crash")
 check("sem travamento", "estante" not in crash, crash[:300])
 print("==== FIM TAMANHO")

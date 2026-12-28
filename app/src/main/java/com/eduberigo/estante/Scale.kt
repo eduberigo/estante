@@ -64,6 +64,15 @@ private fun lightBars(w: android.view.Window, view: android.view.View, light: Bo
     }
 }
 
+/** Altura livre entre as barras do sistema: nenhuma janela passa disso (senão o fim dela sai da tela). */
+@Composable
+private fun freeHeight(): androidx.compose.ui.unit.Dp {
+    androidx.compose.ui.platform.LocalConfiguration.current   // refaz a conta ao girar ou dividir a tela
+    val wm = LocalView.current.context.getSystemService(WindowManager::class.java).currentWindowMetrics
+    val bars = wm.windowInsets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+    return with(LocalDensity.current) { (wm.bounds.height() - bars.top - bars.bottom).coerceAtLeast(200).toDp() }
+}
+
 /** [scroll]: numa tela baixa ou com letra grande, a janela inteira rola (nada fica fora da tela). */
 @Composable
 fun Dialog(
@@ -73,9 +82,10 @@ fun Dialog(
     content: @Composable () -> Unit,
 ) {
     val d = LocalDensity.current
+    val max = freeHeight()
     androidx.compose.ui.window.Dialog(onDismissRequest, properties) {
         CompositionLocalProvider(LocalDensity provides d) {
-            if (scroll) Box(Modifier.verticalScroll(rememberScrollState())) { content() } else content()
+            Box(Modifier.heightIn(max = max).then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)) { content() }
         }
     }
 }
@@ -123,7 +133,7 @@ fun AlertDialog(
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismissRequest,
         confirmButton = scaled(d, confirmButton)!!,
-        modifier = modifier,
+        modifier = modifier.heightIn(max = with(d) { freeHeight() }),
         dismissButton = scaled(d, dismissButton),
         title = scaled(d, title),
         text = scaled(d, text),
