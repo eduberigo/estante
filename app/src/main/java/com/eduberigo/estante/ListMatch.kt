@@ -148,7 +148,7 @@ class ListMatcher(paths: List<String>, private val bonus: (String) -> Int = { 0 
 
     init {
         for (p in paths) {
-            if (p.contains("/Estante-Lixeira/")) continue
+            if (p.contains("/Estante-Lixeira/") || p.contains("/Estante-Duplicadas/")) continue
             val file = p.substringAfterLast('/')
             val base = trailingCopy.replace(leadingId.replace(file.substringBeforeLast('.'), ""), "")
             val parts = base.split(split).filter { it.isNotBlank() }

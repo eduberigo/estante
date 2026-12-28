@@ -174,7 +174,7 @@ object Unify {
     /** Procura no acervo os arquivos com o mesmo nome e confere se o conteúdo é igual. */
     suspend fun scan(ctx: Context, progress: (Int, Int) -> Unit): List<DupGroup> = withContext(Dispatchers.IO) {
         val byName = SearchIndex.allPaths()
-            .filter { !it.contains("/Estante-Lixeira/") }
+            .filter { !it.contains("/Estante-Lixeira/") && !it.contains("/Estante-Duplicadas/") }
             .groupBy { Fs.norm(it.substringAfterLast('/')) }
             .filter { it.value.size > 1 }
         val total = byName.size

@@ -601,6 +601,9 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var searchBtnPref by remember { mutableStateOf(Prefs(ctx).readerSearchButton) }
     var settingsOpen by remember { mutableStateOf(false) }
     var indexExport by remember { mutableStateOf(false) }
+    // Separar cópias idênticas: aberta? e a pasta já escolhida.
+    var copiesOpen by remember { mutableStateOf(false) }
+    var copiesDir by remember { mutableStateOf<File?>(null) }
     var pageAnimPref by remember { mutableIntStateOf(Prefs(ctx).pageAnim) }
 
     /** Depois de apagar/mover/renomear/criar: índice da busca atualizado. */
@@ -1454,6 +1457,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             }
         }
         if (indexExport) IndexExportDialog(state, lib) { indexExport = false }
+        if (copiesOpen) CopiesScreen(state, lib, volumes, copiesDir) { copiesOpen = false }
 
         setItem?.let { (e, i) ->
             SetlistItemDialog(
@@ -1553,6 +1557,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                             },
                             SettingItem("Lixeira…", onClick = go { trashOpen = true }),
                             SettingItem("Backup…", onClick = go { backup = true }),
+                            SettingItem("Separar cópias idênticas…", "Junta os repetidos numa pasta à parte; nada é apagado", onClick = go { copiesDir = null; copiesOpen = true }),
                             SettingItem("Exportar a lista da biblioteca…", "Nomes, pastas e tamanhos, sem as partituras", onClick = go { indexExport = true }),
                         ),
                     ),
@@ -1629,6 +1634,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             ActionsDialog(
                 e = e,
                 state = state,
+                onCopies = if (e.kind == Kind.DIR && e.file.exists()) ({ actionsEntry = null; Copies.reset(); copiesDir = e.file; copiesOpen = true }) else null,
                 onSelect = if ((!state.atHome || state.searching) && state.selection.isEmpty()) ({ actionsEntry = null; state.selection = setOf(e.path) }) else null,
                 onPreview = if (e.kind != Kind.DIR && e.file.exists()) ({
                     actionsEntry = null
@@ -1824,6 +1830,7 @@ private fun ActionsDialog(
     onDismiss: () -> Unit,
     onShowFolder: (() -> Unit)?,
     onExclude: (() -> Unit)?,
+    onCopies: (() -> Unit)?,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(16.dp)) {
@@ -1869,6 +1876,7 @@ private fun ActionsDialog(
                         ActionRow("Pôr na biblioteca (entra na busca)") { state.addLibrary(e.path); onDismiss() }
                     }
                 }
+                if (onCopies != null) ActionRow("Separar cópias idênticas…") { onCopies() }
                 if (onExclude != null && !storageRoot && state.inLibrary(e.path) && e.path !in state.library) {
                     ActionRow("Tirar do app (não apaga do aparelho)") { onExclude() }
                 }

@@ -137,7 +137,7 @@ object SearchIndex {
                 }
                 continue
             }
-            if (n == "Estante-Lixeira" || Excluded.has(p)) continue
+            if (n == "Estante-Lixeira" || n == Copies.FOLDER || Excluded.has(p)) continue
             val f = File(p)
             if (f.isDirectory) walkFast(f, out, tick)
         }

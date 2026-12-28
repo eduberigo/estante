@@ -141,7 +141,7 @@ object SetlistShare {
                         val existing = if (reuse) {
                             SearchIndex.byName(it.fileName).firstOrNull { p ->
                                 val f = File(p)
-                                f.isFile && f.length() == it.size && !p.contains("/Estante-Lixeira/") && !Excluded.has(p)
+                                f.isFile && f.length() == it.size && !p.contains("/Estante-Lixeira/") && !p.contains("/Estante-Duplicadas/") && !Excluded.has(p)
                             }
                         } else null
                         val path = if (existing != null) {

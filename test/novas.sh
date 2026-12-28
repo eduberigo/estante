@@ -42,4 +42,5 @@ python3 -u test/ordem.py 2>&1 | tee out/ordem.txt
 python3 -u test/cruzeiro.py 2>&1 | tee out/cruzeiro.txt
 python3 -u test/lupa.py 2>&1 | tee out/lupa.txt
 python3 -u test/lista.py 2>&1 | tee out/lista.txt
+python3 -u test/copias.py 2>&1 | tee out/copias.txt
 mostra_crash

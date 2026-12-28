@@ -104,7 +104,7 @@ object SetlistRepair {
     /** Outra cópia do mesmo arquivo (mesmo nome) no acervo; prefere a pasta mais parecida com a antiga. */
     fun findCopy(old: File): String? {
         val cands = SearchIndex.byName(old.name)
-            .filter { it != old.absolutePath && !it.contains("/Estante-Lixeira/") && !Excluded.has(it) && File(it).isFile }
+            .filter { it != old.absolutePath && !it.contains("/Estante-Lixeira/") && !it.contains("/Estante-Duplicadas/") && !Excluded.has(it) && File(it).isFile }
         if (cands.isEmpty()) return null
         val oldParts = old.parent.orEmpty().split('/').filter { it.isNotEmpty() }
         fun score(p: String): Int {
