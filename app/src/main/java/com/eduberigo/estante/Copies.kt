@@ -65,11 +65,14 @@ object Copies {
     const val FOLDER = "Estante-Duplicadas"
     private const val MAP = "mapa.tsv"
 
+    /** Pasta de setlists com o repertório das pastas que perderam músicas. */
+    private const val KEPT = "Pastas (cópias separadas)"
+
     sealed class Step {
         data object Idle : Step()
         class Working(val text: String, val done: Int = 0, val total: Int = 0) : Step()
-        class Found(val dir: File, val files: Int, val result: CopiesPlanResult) : Step()
-        class Done(val text: String, val run: File?) : Step()
+        class Found(val dirs: List<File>, val label: String, val files: Int, val result: CopiesPlanResult) : Step()
+        class Done(val text: String, val runs: List<File>) : Step()
     }
 
     var step by mutableStateOf<Step>(Step.Idle)
@@ -90,6 +93,12 @@ object Copies {
 
     private fun loadCache(ctx: Context) {
         if (cacheFile != null) return
+        // O que o "Unificar cópias" já comparou vale aqui também (mesmo formato).
+        try {
+            File(ctx.filesDir, "unificar-md5.tsv").takeIf { it.exists() }
+                ?.forEachLine { l -> l.lastIndexOf('\t').let { i -> if (i > 0) cache[l.substring(0, i)] = l.substring(i + 1) } }
+        } catch (_: Exception) {
+        }
         cacheFile = File(ctx.filesDir, "copias-md5.tsv").also { f ->
             try {
                 if (f.exists()) f.forEachLine { l -> l.lastIndexOf('\t').let { i -> if (i > 0) cache[l.substring(0, i)] = l.substring(i + 1) } }
@@ -125,11 +134,22 @@ object Copies {
             if (n.substringAfterLast('.', "").lowercase() in exts && f.isFile) {
                 out.add(ScanFile(f.path, f.length()))
                 if (out.size % 500 == 0) tick(out.size)
-            } else if (n != "Estante-Lixeira" && n != FOLDER && f.isDirectory) list(f, out, job, tick)
+            } else if (n != "Estante-Lixeira" && n != FOLDER && n != "Android" && f.isDirectory) list(f, out, job, tick)
         }
     }
 
-    fun scan(ctx: Context, dir: File) {
+    /** Biblioteca inteira: o app escolhe a que fica em cada caso. */
+    fun scanAll(ctx: Context, state: ExplorerState, volumes: List<Volume>) {
+        // Armazenamento inteiro na biblioteca: entra pasta por pasta, sem fotos, downloads do sistema etc.
+        val roots = state.searchRoots(volumes).flatMap { d ->
+            if (volumes.any { it.dir.path == d.path }) d.listFiles { f -> f.isDirectory && !f.name.startsWith(".") && f.name !in systemDirs }?.toList().orEmpty() else listOf(d)
+        }
+        scan(ctx, roots, "biblioteca")
+    }
+
+    fun scan(ctx: Context, dirs: List<File>, label: String) {
+        // Pasta dentro de outra da lista não entra duas vezes.
+        val top = dirs.distinctBy { it.path }.filter { d -> dirs.none { o -> d.path.startsWith(o.path + "/") } }
         job?.cancel()
         step = Step.Working("Listando os arquivos…")
         job = scope.launch {
@@ -138,26 +158,26 @@ object Copies {
                 val files = ArrayList<ScanFile>()
                 val res = withContext(Dispatchers.IO) {
                     loadCache(ctx)
-                    list(dir, files, me) { n -> scope.launch { if (me.isActive) step = Step.Working("Listando os arquivos: $n") } }
+                    for (d in top) list(d, files, me) { n -> scope.launch { if (me.isActive) step = Step.Working("Listando os arquivos: $n") } }
                     var last = 0L
-                    CopiesPlan.plan(files, { me.ensureActive(); hash(it) }) { a, b ->
+                    CopiesPlan.plan(files, { me.ensureActive(); hash(it) }, Excluded::has) { a, b ->
                         me.ensureActive()
                         val t = System.currentTimeMillis()
                         if (t - last > 300) { last = t; scope.launch { if (me.isActive) step = Step.Working("Comparando o conteúdo de ${files.size} arquivos…", a, b) } }
                     }
                 }
-                step = Step.Found(dir, files.size, res)
+                step = Step.Found(top, label, files.size, res)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                step = Step.Done("Não deu certo: ${e.message}", null)
+                step = Step.Done("Não deu certo: ${e.message}", emptyList())
             }
         }
     }
 
     // ---- separar
 
-    fun separate(ctx: Context, lib: Library, state: ExplorerState, volumes: List<Volume>, found: Step.Found, chosen: List<CopyPair>) {
+    fun separate(ctx: Context, lib: Library, state: ExplorerState, volumes: List<Volume>, found: Step.Found, chosen: List<CopyPair>, keepFolders: Boolean = false) {
         job?.cancel()
         val total = chosen.sumOf { it.extra.pages.size }
         step = Step.Working("Separando…", 0, total)
@@ -166,62 +186,102 @@ object Copies {
             val map = HashMap<String, String>()
             var skipped = 0
             var failed = 0
-            val root = Fs.volumeOf(found.dir, volumes)?.dir ?: found.dir.parentFile!!
-            val run = File(File(root, FOLDER), SimpleDateFormat("yyyy-MM-dd HH'h'mm'm'ss", Locale.ROOT).format(Date()) + " - " + found.dir.name)
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH'h'mm'm'ss", Locale.ROOT).format(Date()) + " - " + found.label
+            val made = ArrayList<File>()
+            var sets = 0
             try {
+                // Pastas da memória interna que perdem músicas: a lista delas, antes de mexer.
+                val lists = if (keepFolders) withContext(Dispatchers.IO) { folderLists(chosen) } else emptyList()
                 withContext(Dispatchers.IO) {
-                    if (!run.mkdirs()) throw IllegalStateException("não consegui criar a pasta $FOLDER")
-                    // As imagens separadas não aparecem na Galeria.
-                    try { File(run.parentFile, ".nomedia").createNewFile() } catch (_: Exception) {}
-                    writeReport(File(run, "livros.tsv"), found, chosen)
                     val dirs = HashSet<File>()
                     var done = 0
-                    File(run, MAP).bufferedWriter().use { log ->
-                        for (c in chosen) {
-                            val pairs = c.extra.pages.map { (n, f) -> f.path to c.keep.pages.getValue(n).path }
-                            // Se algo mudou desde a comparação (arquivo que fica sumiu), não mexe.
-                            if (pairs.any { (a, b) -> !File(b).isFile || !File(a).isFile || File(a).length() != File(b).length() }) { skipped++; continue }
-                            // Anotações nas duas cópias da mesma página: deixa como está.
-                            if (pairs.any { (a, b) -> !AnnStore.load(ctx, a).isEmpty() && !AnnStore.load(ctx, b).isEmpty() }) { skipped++; continue }
-                            for ((a, b) in pairs) {
-                                val src = File(a)
-                                val dst = File(run, a.removePrefix(root.path).trimStart('/'))
-                                dst.parentFile?.mkdirs()
-                                // Primeiro anota, depois move: se a bateria acabar aqui, dá para devolver.
-                                log.write("$a\t${dst.path}\t$b\n"); log.flush()
-                                if (src.renameTo(dst)) {
-                                    val ann = AnnStore.load(ctx, a)
-                                    if (!ann.isEmpty()) AnnStore.save(ctx, b, ann)
-                                    map[a] = b
-                                    src.parentFile?.let { dirs.add(it) }
-                                } else failed++
-                                done++
-                                if (done % 50 == 0) withContext(Dispatchers.Main) { step = Step.Working("Separando…", done, total) }
+                    // Cada cópia fica no armazenamento onde já estava (só troca de pasta, sem copiar dados).
+                    for ((root, part) in chosen.groupBy { c -> Fs.volumeOf(File(c.extra.dir), volumes)?.dir ?: found.dirs.first().parentFile!! }) {
+                        val run = File(File(root, FOLDER), stamp)
+                        if (!run.mkdirs()) throw IllegalStateException("não consegui criar a pasta $FOLDER")
+                        made.add(run)
+                        // As imagens separadas não aparecem na Galeria.
+                        try { File(run.parentFile, ".nomedia").createNewFile() } catch (_: Exception) {}
+                        writeReport(File(run, "livros.tsv"), found, chosen)
+                        File(run, MAP).bufferedWriter().use { log ->
+                            for (c in part) {
+                                val pairs = c.extra.pages.map { (n, f) -> f.path to c.keep.pages.getValue(n).path }
+                                // Se algo mudou desde a comparação (arquivo que fica sumiu), não mexe.
+                                if (pairs.any { (a, b) -> !File(b).isFile || !File(a).isFile || File(a).length() != File(b).length() }) { skipped++; continue }
+                                // Anotações nas duas cópias da mesma página: deixa como está.
+                                if (pairs.any { (a, b) -> !AnnStore.load(ctx, a).isEmpty() && !AnnStore.load(ctx, b).isEmpty() }) { skipped++; continue }
+                                for ((a, b) in pairs) {
+                                    val src = File(a)
+                                    val dst = File(run, a.removePrefix(root.path).trimStart('/'))
+                                    dst.parentFile?.mkdirs()
+                                    // Primeiro anota, depois move: se a bateria acabar aqui, dá para devolver.
+                                    log.write("$a\t${dst.path}\t$b\n"); log.flush()
+                                    if (src.renameTo(dst)) {
+                                        val ann = AnnStore.load(ctx, a)
+                                        if (!ann.isEmpty()) AnnStore.save(ctx, b, ann)
+                                        map[a] = b
+                                        src.parentFile?.let { dirs.add(it) }
+                                    } else failed++
+                                    done++
+                                    if (done % 50 == 0) withContext(Dispatchers.Main) { step = Step.Working("Separando…", done, total) }
+                                }
                             }
                         }
                     }
                     // Pastas que ficaram vazias somem (só as vazias; voltam se você devolver).
                     dirs.sortedByDescending { it.path.length }.forEach { d ->
                         var x: File? = d
-                        while (x != null && x.path.startsWith(found.dir.path + "/") && x.list()?.isEmpty() == true && x.delete()) x = x.parentFile
+                        while (x != null && found.dirs.any { r -> x!!.path.startsWith(r.path + "/") } && x.list()?.isEmpty() == true && x.delete()) x = x.parentFile
                     }
                 }
                 map.entries.filter { Ratings.of(it.key) > Ratings.of(it.value) }.forEach { Ratings.set(listOf(it.value), Ratings.of(it.key)) }
                 lib.replaceMissing(map)
                 state.relink(map)
                 SearchIndex.forget(map.keys)
+                sets = lists.filter { (_, l) -> l.any { it in map } }
+                    .map { (name, l) ->
+                        // Um setlist guardado numa rodada anterior não é trocado.
+                        var free = name
+                        var n = 2
+                        while (lib.setlists.any { it.name == free && it.folder == KEPT }) free = "$name (${n++})"
+                        free to l
+                    }
+                    .map { (name, l) -> name to l.map { map[it] ?: it }.distinct().map { SetItem(it) } }
+                    .let { if (it.isEmpty()) 0 else lib.importLists(it, KEPT) }
                 state.reloadTick++
                 val gb = chosen.flatMap { it.extra.pages.values }.filter { it.path in map }.sumOf { it.size }
                 step = Step.Done(
                     "${map.size} arquivos (${Fs.humanSize(gb)}) foram para \"$FOLDER\", no mesmo armazenamento. Nada foi apagado." +
                         (if (skipped > 0) "\n\n$skipped cópias ficaram onde estavam, porque algo mudou nelas ou porque há anotações nas duas." else "") +
-                        (if (failed > 0) "\n\n$failed arquivos não puderam ser movidos." else ""),
-                    run,
+                        (if (failed > 0) "\n\n$failed arquivos não puderam ser movidos." else "") +
+                        (if (sets > 0) "\n\n${if (sets == 1) "1 pasta que perdeu músicas virou setlist" else "$sets pastas que perderam músicas viraram setlists"}, em \"$KEPT\"." else ""),
+                    made,
                 )
             } catch (e: Exception) {
                 lib.replaceMissing(map); state.relink(map); SearchIndex.forget(map.keys)
-                step = Step.Done("Parou: ${e.message}. ${map.size} arquivos já tinham sido separados; dá para devolver.", if (run.exists()) run else null)
+                step = Step.Done("Parou: ${e.message}. ${map.size} arquivos já tinham sido separados; dá para devolver.", made)
             }
+        }
+    }
+
+    /**
+     * Pastas da memória interna em que alguma música (PDF) sai e a que fica está noutra pasta: nome → arquivos, na ordem.
+     * Assim uma pasta de um evento não perde o repertório: ele vira setlist.
+     */
+    fun foldersLosing(chosen: List<CopyPair>): List<File> =
+        chosen.filter { it.extra.dir != it.keep.dir && !onCard(it.extra.dir) && it.extra.pages.keys.all { k -> k.endsWith(".pdf") } }
+            .map { it.extra.dir }.distinct().map(::File)
+
+    private fun folderLists(chosen: List<CopyPair>): List<Pair<String, List<String>>> {
+        val dirs = foldersLosing(chosen)
+        val same = dirs.groupingBy { it.name }.eachCount()
+        val used = HashSet<String>()
+        return dirs.map { d ->
+            val base = if ((same[d.name] ?: 0) > 1) "${d.name} (${d.parentFile?.name})" else d.name
+            var name = base
+            var n = 2
+            while (!used.add(name)) name = "$base ${n++}"
+            name to Fs.list(d).filter { it.kind != Kind.DIR }.map { it.path }
         }
     }
 
@@ -283,9 +343,9 @@ object Copies {
                 }
                 state.reloadTick++
                 onReindex()
-                step = Step.Done("$ok arquivos voltaram para onde estavam." + if (bad > 0) "\n\n$bad ficaram, porque já existe outro arquivo com o mesmo nome no lugar." else "", null)
+                step = Step.Done("$ok arquivos voltaram para onde estavam." + if (bad > 0) "\n\n$bad ficaram, porque já existe outro arquivo com o mesmo nome no lugar." else "", emptyList())
             } catch (e: Exception) {
-                step = Step.Done("Parou: ${e.message}", null)
+                step = Step.Done("Parou: ${e.message}", emptyList())
             }
         }
     }
@@ -344,8 +404,11 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
                             HorizontalDivider()
                         }
                         Text("Qual pasta?", style = MaterialTheme.typography.titleMedium)
+                        Button(onClick = { Copies.scanAll(ctx, state, volumes) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Tudo: a biblioteca inteira", modifier = Modifier.weight(1f))
+                        }
                         folders.forEach { f ->
-                            OutlinedButton(onClick = { Copies.scan(ctx, f) }, modifier = Modifier.fillMaxWidth()) { Text(short(f.path), modifier = Modifier.weight(1f)) }
+                            OutlinedButton(onClick = { Copies.scan(ctx, listOf(f), f.name) }, modifier = Modifier.fillMaxWidth()) { Text(short(f.path), modifier = Modifier.weight(1f)) }
                         }
                         Text(
                             "Outra pasta: no navegador, segure o dedo nela e escolha \"Separar cópias idênticas…\".",
@@ -369,8 +432,7 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
                     is Copies.Step.Done -> Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Text("Pronto", style = MaterialTheme.typography.titleLarge)
                         Text(st.text)
-                        val r = st.run
-                        if (r != null) runs.firstOrNull { it.dir == r }?.let { RunRow(state, it, onReindex) }
+                        runs.filter { it.dir in st.runs }.forEach { RunRow(state, it, onReindex) }
                         Button(onClick = { Copies.reset() }) { Text("OK") }
                     }
                 }
@@ -421,16 +483,33 @@ private fun FoundView(state: ExplorerState, lib: Library, volumes: List<Volume>,
     // Desmarcados (o normal é tudo marcado).
     val off = remember(st) { mutableStateListOf<CopyPair>() }
     val chosen = list.filter { it !in off }
+    val losing = remember(st, off.size) { Copies.foldersLosing(chosen) }
+    var keepFolders by remember(st) { mutableStateOf(true) }
     val files = chosen.sumOf { it.extra.pages.size }
     val bytes = chosen.sumOf { it.extra.bytes }
     Column(modifier) {
         Column(Modifier.padding(16.dp)) {
-            if (list.isEmpty()) Text("Nenhuma cópia idêntica em ${short(st.dir.path)}.", style = MaterialTheme.typography.titleMedium)
+            if (list.isEmpty()) Text("Nenhuma cópia idêntica ${if (st.label == "biblioteca") "na biblioteca" else "em " + short(st.dirs[0].path)}.", style = MaterialTheme.typography.titleMedium)
             else Text("${list.size} livros e músicas repetidos: $files arquivos, ${Fs.humanSize(bytes)}.", style = MaterialTheme.typography.titleMedium)
             Text(
                 "De ${st.files} arquivos olhados." + if (st.result.partial.isNotEmpty()) st.result.partial.size.let { n -> if (n == 1) " Mais 1 parecido, mas não igual por inteiro: fica onde está." else " Mais $n parecidos, mas não iguais por inteiro: ficam onde estão." } else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (list.isNotEmpty()) Text(
+                "O app já escolheu qual fica em cada caso. Não precisa olhar um por um: toque em Separar. Se quiser manter alguma cópia, desmarque.",
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
+            )
+            if (losing.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().clickable { keepFolders = !keepFolders },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = keepFolders, onCheckedChange = { keepFolders = it })
+                Text(
+                    if (losing.size == 1) "Guardar como setlist a pasta \"${losing[0].name}\", que perde músicas"
+                    else "Guardar como setlists as ${losing.size} pastas da memória interna que perdem músicas",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(list) { c ->
@@ -453,7 +532,7 @@ private fun FoundView(state: ExplorerState, lib: Library, volumes: List<Volume>,
         HorizontalDivider()
         ButtonRow(Modifier.fillMaxWidth().padding(12.dp)) {
             TextButton(onClick = { Copies.reset() }) { Text("Voltar") }
-            if (list.isNotEmpty()) Button(enabled = files > 0, onClick = { Copies.separate(ctx, lib, state, volumes, st, chosen) }) { Text("Separar $files arquivos") }
+            if (list.isNotEmpty()) Button(enabled = files > 0, onClick = { Copies.separate(ctx, lib, state, volumes, st, chosen, keepFolders) }) { Text("Separar $files arquivos") }
         }
     }
 }

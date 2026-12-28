@@ -301,6 +301,7 @@ internal fun UnifyContent(
     volumes: List<Volume>,
     onOpen: (File) -> Unit,
     onDone: (Unify.Result) -> Unit,
+    onAuto: () -> Unit,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -363,12 +364,14 @@ internal fun UnifyContent(
 
     Column(Modifier.fillMaxSize()) {
         Text(
-            "${gs.size} músicas têm cópias com o mesmo nome. Escolha a principal de cada uma (as decisões ficam guardadas). " +
+            "${gs.size} arquivos têm cópias com o mesmo nome. Para não escolher uma a uma, toque em \"Decidir tudo por mim\": " +
+                "o app escolhe a que fica e põe as cópias idênticas numa pasta à parte (nada é apagado). Ou escolha a principal de cada uma (as decisões ficam guardadas). " +
                 "Unificar junta estrelas e anotações na principal, aponta setlists e favoritos para ela e tira as outras do app.",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
+        Button(enabled = !busy, onClick = onAuto, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { Text("Decidir tudo por mim") }
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),

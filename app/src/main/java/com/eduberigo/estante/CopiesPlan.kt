@@ -66,7 +66,11 @@ object CopiesPlan {
         return map.values.map { Book(it.dir, it.name, it.family, it.marked, it.pages) }
     }
 
-    /** Qual fica: o mais completo; depois sem "(1)"; depois fora de pastas de bagunça; depois o de caminho mais curto. */
+    /** 0 = memória interna, 1 = cartão; fora do app vai para o fim (senão a música sumiria do app). */
+    private fun place(b: Book, hidden: (String) -> Boolean) =
+        (if (b.dir.startsWith("/storage/") && !b.dir.startsWith("/storage/emulated")) 1 else 0) + (if (hidden(b.dir)) 2 else 0)
+
+    /** Qual fica (depois de [place]): o mais completo; depois sem "(1)"; depois fora de pastas de bagunça; depois o de caminho mais curto. */
     private val best = compareByDescending<Book> { it.pages.size }
         .thenBy { it.marked }
         .thenBy { b -> b.dir.split('/').count { messy.containsMatchIn(it) } }
@@ -74,7 +78,13 @@ object CopiesPlan {
         .thenBy { it.dir }.thenBy { it.name }
 
     /** [hash] = impressão digital do conteúdo; só é pedida quando nome e tamanho já batem. */
-    fun plan(files: List<ScanFile>, hash: (ScanFile) -> String?, progress: (Int, Int) -> Unit = { _, _ -> }): CopiesPlanResult {
+    fun plan(
+        files: List<ScanFile>,
+        hash: (ScanFile) -> String?,
+        hidden: (String) -> Boolean = { false },
+        progress: (Int, Int) -> Unit = { _, _ -> },
+    ): CopiesPlanResult {
+        val order = compareBy<Book> { place(it, hidden) }.then(best)
         val books = books(files)
         val copies = ArrayList<CopyPair>()
         val partial = ArrayList<CopyPair>()
@@ -82,7 +92,7 @@ object CopiesPlan {
         fams.forEachIndexed { i, fam ->
             progress(i, fams.size)
             val kept = ArrayList<Book>()
-            for (b in fam.sortedWith(best)) {
+            for (b in fam.sortedWith(order)) {
                 var match: Book? = null
                 var near: Book? = null
                 for (k in kept) {

@@ -345,7 +345,7 @@ def big_low(name):
     check(f"{name}: uma lupa, embaixo à direita", ok, f"{b} de {W}x{H}")
 
 
-import zipfile, shutil
+import json, zipfile, shutil
 
 FILES = f"/data/data/{PKG}/files"
 
@@ -425,6 +425,31 @@ check("de novo: nenhuma cópia", any("Nenhuma cópia idêntica" in v for v in te
 tap("Voltar", exact=True, wait=3)
 check("devolver tudo", tap("Devolver tudo", exact=True, wait=2)); tap("Devolver", exact=True, wait=8); shot("copias-devolveu")
 check("tudo voltou ao que era", ls(R) == antes, f"{len(ls(R))} de {len(antes)}")
+# "Unificar cópias" → "Decidir tudo por mim": biblioteca inteira (cartão + memória interna), sem escolher nada
+V = f"{A}/Evento Ana"
+sh(f'rm -rf "{V}"; mkdir -p "{V}"; cp "{A}/Casamentos/Perfect - Ed Sheeran - X - pop - G - 95.pdf" "{A}/Casamentos/Garota de Ipanema - Tom Jobim - X - brasil bossa - F - 130.pdf" "{V}/"')
+casa = ls(f"{A}/Casamentos")
+sh(f"am force-stop {PKG}")
+sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{R}|{A}/Casamentos|{V}"'); time.sleep(12)
+menu("Unificar cópias"); time.sleep(8); shot("auto-unificar")
+check("Unificar oferece decidir tudo", tap("Decidir tudo por mim", exact=True, wait=9))
+t = texts(); shot("auto-achou")
+check("tudo já escolhido: 27 arquivos no cartão e na memória", any(v.startswith("5 livros") and "27 arquivos" in v for v in t) and node(dump(), "Separar 27 arquivos", exact=True) is not None, str(t[:6]))
+check("avisa da pasta que perde músicas", any('a pasta "Evento Ana"' in v for v in t))
+tap("Separar 27 arquivos", exact=True, wait=10); t = texts(); shot("auto-pronto")
+check("separou as 27", any("27 arquivos" in v and "Nada foi apagado" in v for v in t), str(t[:6]))
+DI = "/sdcard/Estante-Duplicadas"
+ni, nc = (sum(x.endswith((".jpg", ".pdf")) for x in ls(d)) for d in (DI, D))
+check("cada uma ficou no armazenamento de origem: 2 na memória, 25 no cartão", (ni, nc) == (2, 25), f"{ni}, {nc}")
+check("Casamentos ficou inteira", ls(f"{A}/Casamentos") == casa and not ls(V))
+s = json.loads(sh(f"cat {FILES}/setlists.json")); s = s if isinstance(s, list) else s.get("setlists", [])
+ev = [x for x in s if x.get("name") == "Evento Ana"]
+check("a pasta do evento virou setlist, com as músicas que ficaram", len(ev) == 1 and len(ev[0]["items"]) == 2 and all("/Casamentos/" in i["path"] for i in ev[0]["items"]), str(ev)[:300])
+for i in range(2):
+    check(f"devolver ({i + 1})", tap("Devolver tudo", exact=True, wait=2)); tap("Devolver", exact=True, wait=8)
+    tap("OK", exact=True, wait=3)
+check("tudo de volta nos dois lugares", ls(R) == antes and len(ls(V)) == 2, f"{len(ls(R))}/{len(antes)}, {len(ls(V))}")
+sh(f'rm -rf "{V}" "{DI}"')
 crash = adb("logcat", "-d", "-b", "crash")
 check("sem travamento", "com.eduberigo" not in crash, crash[:400])
 sh(f'rm -rf "{R}" "{D}"')

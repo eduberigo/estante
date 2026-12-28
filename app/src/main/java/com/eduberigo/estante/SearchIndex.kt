@@ -289,6 +289,15 @@ object SearchIndex {
     fun forget(paths: Collection<String>) {
         if (paths.isEmpty()) return
         val set = paths.toHashSet()
-        items = items.filter { it.path !in set && set.none { p -> it.path.startsWith("$p/") } }
+        // Sobe pelas pastas de cada arquivo: rápido mesmo tirando dezenas de milhares de uma vez.
+        fun gone(p: String): Boolean {
+            var q = p
+            while (q.length > 1) {
+                if (q in set) return true
+                q = q.substringBeforeLast('/', "")
+            }
+            return false
+        }
+        items = items.filter { !gone(it.path) }
     }
 }

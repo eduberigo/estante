@@ -268,8 +268,11 @@ class ExplorerState(private val prefs: Prefs) {
     fun relink(moved: Map<String, String>) {
         if (moved.isEmpty()) return
         fun map(p: String): String {
-            moved[p]?.let { return it }
-            for ((a, b) in moved) if (p.startsWith("$a/")) return b + p.removePrefix(a)
+            var q = p
+            while (q.length > 1) {
+                moved[q]?.let { return it + p.substring(q.length) }
+                q = q.substringBeforeLast('/', "")
+            }
             return p
         }
         favorites = favorites.map(::map).distinct()
@@ -1221,6 +1224,11 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         unifyReport = r
                                         state.reloadTick++
                                         reindex()
+                                    },
+                                    onAuto = {
+                                        if (Copies.step !is Copies.Step.Working) Copies.scanAll(ctx, state, volumes)
+                                        copiesDir = null
+                                        copiesOpen = true
                                     },
                                 )
                                 state.playedView -> PlayedContent(
