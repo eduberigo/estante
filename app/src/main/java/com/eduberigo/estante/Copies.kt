@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -324,12 +322,13 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
             (listOfNotNull(start) + card.sortedBy { it.name.lowercase() } + state.library.map(::File).filter { it.isDirectory }).distinctBy { it.path }
         }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        Surface(Modifier.fillMaxSize()) {
+    FullDialog(onDismiss) {
+        Box {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss, modifier = Modifier.size(56.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Fechar cópias") }
-                    Text("Separar cópias idênticas", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp))
+                    Text("Separar cópias idênticas", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    LookButton(state)
                 }
                 HorizontalDivider()
                 when (st) {
@@ -452,7 +451,7 @@ private fun FoundView(state: ExplorerState, lib: Library, volumes: List<Volume>,
             }
         }
         HorizontalDivider()
-        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        ButtonRow(Modifier.fillMaxWidth().padding(12.dp)) {
             TextButton(onClick = { Copies.reset() }) { Text("Voltar") }
             if (list.isNotEmpty()) Button(enabled = files > 0, onClick = { Copies.separate(ctx, lib, state, volumes, st, chosen) }) { Text("Separar $files arquivos") }
         }

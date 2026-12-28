@@ -24,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import java.io.File
@@ -53,14 +52,14 @@ fun PrepareFilesDialog(
     var frac by remember { mutableStateOf(0f) }
     var report by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = { if (!running) onDone() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = { if (!running) onDone() }, properties = DialogProperties(usePlatformDefaultWidth = false), scroll = true) {
         Surface(Modifier.fillMaxWidth(0.92f), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(20.dp)) {
                 Text("Gravar ajustes de imagem no arquivo", style = MaterialTheme.typography.titleLarge)
                 val r = report
                 if (r != null) {
                     Text(r, modifier = Modifier.padding(top = 12.dp))
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End) {
+                    ButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                         Button(onClick = onDone) { Text("OK") }
                     }
                     return@Column
@@ -98,10 +97,7 @@ fun PrepareFilesDialog(
                     Text(status, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 12.dp))
                     LinearProgressIndicator(progress = { frac }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                     TextButton(enabled = !running, onClick = onDone) { Text("Cancelar") }
                     Button(enabled = !running && files.isNotEmpty(), onClick = {
                         running = true

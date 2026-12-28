@@ -59,7 +59,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -114,7 +113,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -125,7 +123,13 @@ import kotlin.math.abs
 
 internal val FavColor = Color(0xFFFFB300)
 
-private val ThumbNames = listOf("Pequenas", "Médias", "Grandes", "Enormes", "Gigantes", "Máximas")
+/** Limites das escalas. */
+internal const val TextMin = 0.7f
+internal const val TextMax = 2f
+internal const val UiMin = 0.7f
+internal const val UiMax = 1.5f
+
+internal val ThumbNames = listOf("Pequenas", "Médias", "Grandes", "Enormes", "Gigantes", "Máximas")
 internal val GridMin = listOf(90, 120, 170, 240, 330, 450)
 internal val GridPx = listOf(240, 320, 460, 640, 880, 1200)
 private val ListW = listOf(36, 44, 64, 96, 128, 170)
@@ -206,8 +210,39 @@ class ExplorerState(private val prefs: Prefs) {
         private set
 
     fun updateTextScale(v: Float) {
-        textScale = v.coerceIn(0.8f, 1.6f)
+        textScale = (Math.round(v * 10) / 10f).coerceIn(TextMin, TextMax)
         prefs.textScale = textScale
+    }
+
+    /** Escala da tela toda (texto, botões e espaços). */
+    var uiScale by mutableFloatStateOf(prefs.uiScale)
+        private set
+
+    fun updateUiScale(v: Float) {
+        uiScale = (Math.round(v * 20) / 20f).coerceIn(UiMin, UiMax)
+        prefs.uiScale = uiScale
+    }
+
+    fun updateColumn(v: Int) {
+        Look.column = v.coerceIn(0, Look.columns.lastIndex)
+        prefs.columnSize = Look.column
+    }
+
+    fun updateSearchSize(v: Int) {
+        Look.search = v.coerceIn(0, Look.searchSizes.lastIndex)
+        prefs.searchSize = Look.search
+    }
+
+    /** Painel "Tamanho e visualização" aberto. */
+    var viewPanel by mutableStateOf(false)
+
+    /** Tamanhos de volta ao padrão (o modo grade/lista e a pré-visualização ficam como estão). */
+    fun resetLook() {
+        updateUiScale(1f)
+        updateTextScale(1f)
+        updateThumbSize(1)
+        updateColumn(2)
+        updateSearchSize(2)
     }
 
     /** Seleção múltipla (caminhos). Vazia = modo normal. */
@@ -324,8 +359,10 @@ class ExplorerState(private val prefs: Prefs) {
     var homeView by mutableIntStateOf(prefs.homeView)
         private set
 
-    fun toggleHomeView() {
-        homeView = (homeView + 1) % 3
+    fun toggleHomeView() = pickHomeView((homeView + 1) % 3)
+
+    fun pickHomeView(v: Int) {
+        homeView = v
         prefs.homeView = homeView
     }
 
@@ -455,8 +492,10 @@ class ExplorerState(private val prefs: Prefs) {
         dupView = false
     }
 
-    fun toggleGrid() {
-        viewMode = (viewMode + 1) % 3
+    fun toggleGrid() = pickViewMode((viewMode + 1) % 3)
+
+    fun pickViewMode(v: Int) {
+        viewMode = v
         prefs.viewMode = viewMode
     }
 
@@ -1045,7 +1084,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                         Text("Texto", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(end = 8.dp))
                                         OutlinedButton(onClick = { state.updateTextScale(state.textScale - 0.1f) }) { Text("A−") }
                                         Text(
-                                            "${(state.textScale * 100).toInt()}%",
+                                            "${Math.round(state.textScale * 100)}%",
                                             style = MaterialTheme.typography.labelMedium,
                                             modifier = Modifier.padding(horizontal = 8.dp),
                                         )
@@ -1071,6 +1110,10 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                             onClick = { state.updateThumbSize(state.thumbSize + 1) },
                                         ) { Text("+") }
                                     }
+                                    DropdownMenuItem(
+                                        text = { Text("Tamanho e visualização…") },
+                                        onClick = { menuOpen = false; state.viewPanel = true },
+                                    )
                                     DropdownMenuItem(
                                         text = { Text(if (Study.on) "Modo estudo: ligado" else "Modo estudo: desligado") },
                                         onClick = { menuOpen = false; Study.set(ctx, !Study.on) },
@@ -1408,7 +1451,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             ) { prepare = null; state.selection = emptySet() }
         }
         confirmDelete?.let { ps ->
-            androidx.compose.material3.AlertDialog(
+            AlertDialog(
                 onDismissRequest = { confirmDelete = null },
                 title = { Text("Apagar ${ps.size} ${if (ps.size == 1) "item" else "itens"}?") },
                 text = {
@@ -1478,11 +1521,19 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             )
         }
 
+        if (state.viewPanel) ViewPanel(state, bigScreen) { state.viewPanel = false }
+
         if (settingsOpen) {
             // Abre a janela da opção e fecha as Configurações.
             fun go(f: () -> Unit): () -> Unit = { settingsOpen = false; f() }
             SettingsScreen(
                 sections = listOf(
+                    SettingSection(
+                        "Aparência",
+                        listOf(
+                            SettingItem("Tamanho e visualização…", "Tela, texto, miniaturas, colunas, lupa, grade ou lista", onClick = go { state.viewPanel = true }),
+                        ),
+                    ),
                     SettingSection(
                         "Músicas e busca",
                         listOf(
@@ -1577,7 +1628,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         }
 
         if (pedalTest) {
-            androidx.compose.material3.AlertDialog(
+            AlertDialog(
                 onDismissRequest = { pedalTest = false },
                 title = { Text("Testar pedal e gestos") },
                 text = {
@@ -2879,11 +2930,7 @@ private fun PickFolderBar(state: ExplorerState, volumes: List<Volume>, onAdd: ()
                     androidx.compose.material3.TextButton(onClick = { state.navigate(v.dir) }) { Text(v.label) }
                 }
             }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            ButtonRow(Modifier.fillMaxWidth()) {
                 androidx.compose.material3.TextButton(onClick = onCancel) { Text("Cancelar") }
                 Button(onClick = onAdd) {
                     Text("Adicionar \"${state.dir.name}\"", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2981,11 +3028,7 @@ private fun PasteBar(clip: ExplorerState.Clip, canPaste: Boolean, here: String, 
                     "abra a pasta de destino e toque em Colar.",
                 style = MaterialTheme.typography.labelMedium,
             )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            ButtonRow(Modifier.fillMaxWidth()) {
                 androidx.compose.material3.TextButton(onClick = onCancel) { Text("Cancelar") }
                 Button(enabled = canPaste, onClick = onPaste) {
                     Text("Colar em \"$here\"", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -2995,7 +3038,7 @@ private fun PasteBar(clip: ExplorerState.Clip, canPaste: Boolean, here: String, 
     }
 }
 
-internal val ColumnWidth = 360.dp
+internal val ColumnWidth get() = Look.columns[Look.column.coerceIn(0, Look.columns.lastIndex)].dp
 
 /**
  * Lista de resultados (busca, navegação por artista…): uma coluna ou lado a lado,

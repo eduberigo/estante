@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import java.io.File
@@ -61,7 +60,7 @@ fun ImportSetlistDialog(lib: Library, zip: File, pack: SetlistShare.Pack, onDone
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(top = 8.dp),
                     )
-                    Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.End) {
+                    ButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                         Button(onClick = { onDone(d.setlistId) }) { Text("Abrir o setlist") }
                     }
                     return@Column
@@ -94,11 +93,7 @@ fun ImportSetlistDialog(lib: Library, zip: File, pack: SetlistShare.Pack, onDone
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                     if (busy) CircularProgressIndicator(Modifier.padding(end = 8.dp))
                     TextButton(enabled = !busy, onClick = { onDone(null) }) { Text("Cancelar") }
                     Button(enabled = !busy, onClick = {

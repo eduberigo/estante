@@ -54,7 +54,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -575,7 +574,7 @@ private fun HomeRow(
 @Composable
 fun HomeOrderDialog(state: ExplorerState, onDismiss: () -> Unit) {
     var order by remember { mutableStateOf(state.homeOrder) }
-    Dialog(onDismissRequest = { state.saveHomeOrder(order); onDismiss() }) {
+    Dialog(onDismissRequest = { state.saveHomeOrder(order); onDismiss() }, scroll = true) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 8.dp).fillMaxWidth()) {
                 Text(
@@ -608,10 +607,7 @@ fun HomeOrderDialog(state: ExplorerState, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     TextButton(onClick = { order = HomeSections.default }) { Text("Ordem padrão") }
                     TextButton(onClick = { state.saveHomeOrder(order); onDismiss() }) { Text("OK") }
                 }

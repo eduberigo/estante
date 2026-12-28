@@ -42,7 +42,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import java.io.File
@@ -146,11 +145,7 @@ fun MergePdfDialog(paths: List<String>, lib: Library, onCreated: (File) -> Unit,
                             modifier = Modifier.padding(top = 6.dp),
                         )
                     }
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
+                    ButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                         OutlinedButton(onClick = { addTo = true }) { Text("Pôr em setlist") }
                         TextButton(onClick = onDismiss) { Text("Agora não") }
                         Button(onClick = { OpenRequest.file = done; onDismiss() }) { Text("Abrir") }
@@ -205,11 +200,7 @@ fun MergePdfDialog(paths: List<String>, lib: Library, onCreated: (File) -> Unit,
                 MergeCheck("Recortes${if (autoCrop) " (manuais e automáticos)" else " manuais"}", withCrops) { withCrops = it }
                 MergeCheck("Ajustes de imagem (a página vira imagem)", withLook) { withLook = it }
 
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                     if (busy) CircularProgressIndicator(Modifier.padding(end = 8.dp))
                     TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancelar") }
                     Button(
@@ -258,7 +249,7 @@ fun ExcludedDialog(onBringBack: (List<String>) -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val vols = remember { Fs.volumes(ctx) }
     val items = Excluded.set.sortedWith(NaturalOrder)
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, scroll = true) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 8.dp).fillMaxWidth()) {
                 Text(
@@ -313,10 +304,7 @@ fun ExcludedDialog(onBringBack: (List<String>) -> Unit, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     if (items.size > 1) TextButton(onClick = { onBringBack(items) }) { Text("Trazer todos") }
                     TextButton(onClick = onDismiss) { Text("Fechar") }
                 }

@@ -399,4 +399,73 @@ for nome, size, dens, fs in TELAS:
 sh("settings put system font_scale 1.0; settings put system user_rotation 1"); DEITADO = True; time.sleep(5)
 abre(); shot("celular-deitado"); inteiro("celular deitado")
 sh("settings put system user_rotation 0; wm size reset; wm density reset")
+
+DEITADO = False
+# Painel "Tamanho e visualização"
+sh("settings put system accelerometer_rotation 0; wm size 1848x2960; wm density 280"); time.sleep(6)
+sh(f"am force-stop {PKG}")
+sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{A}/Casamentos"'); time.sleep(8)
+
+
+def caixa(want, exact=True):
+    n = node(dump(), want, exact)
+    return [int(v) for v in re.findall(r"\d+", n.get("bounds"))] if n is not None else None
+
+
+def alt(want, exact=True):
+    b = caixa(want, exact)
+    return b[3] - b[1] if b else 0
+
+
+def larg(want, exact=True):
+    b = caixa(want, exact)
+    return b[2] - b[0] if b else 0
+
+
+def vezes(d, n):
+    for _ in range(n):
+        tap(d, exact=True, wait=0.8)
+
+
+def ajustes():
+    """Largura do nome 'Lixeira…' nas Configurações (janela separada da lista)."""
+    tap("Mais", exact=True); tap("Configurações…"); v = larg("Aparência"); sh("input keyevent 4"); time.sleep(1.5)
+    return v
+
+
+a0, l0, c0 = larg("Casamentos"), larg("Buscar"), ajustes()
+tap("Mais", exact=True); shot("menu"); tap("Tamanho e visualização…", exact=True); shot("painel")
+check("painel abre com tudo", all(node(dump(), x) is not None for x in ("Aumentar: Tela toda", "Aumentar: Texto", "Aumentar: Miniaturas")), str(texts()[-30:]))
+vezes("Aumentar: Texto", 4); a1 = larg("Casamentos"); shot("painel-texto140")
+check("texto 140%: a lista atrás cresce na hora", a0 and 1.25 < a1 / a0 < 1.6, f"{a0} -> {a1}")
+tap("Fechar", exact=True); c1 = ajustes()
+check("texto 140%: as Configurações também crescem", c0 and 1.25 < c1 / c0 < 1.6, f"{c0} -> {c1}")
+cfg("Lixeira"); shot("lixeira-140"); check("Lixeira: Fechar à vista", node(dump(), "Fechar", exact=True) is not None); tap("Fechar", exact=True)
+tap("Mais", exact=True); tap("Tamanho e visualização…", exact=True)
+vezes("Aumentar: Tela toda", 4); vezes("Aumentar: Lupa da lista", 1); shot("painel-tela120"); l1 = larg("Buscar")
+check("tela 120% e lupa enorme", l0 and 1.4 < l1 / l0 < 1.65, f"{l0} -> {l1}")
+sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(7)
+check("guarda depois de fechar o app", abs(larg("Buscar") - l1) < 4 and larg("Casamentos") > a1, f"{larg('Buscar')}, {larg('Casamentos')}")
+abre(); shot("lista-grande"); inteiro("tablet, texto 140% e tela 120%")
+check("Aa na tela da lista abre o painel", tap("Tamanho e visualização", exact=True) and node(dump(), "Padrão", exact=True) is not None); shot("lista-painel")
+tap("Padrão", exact=True, wait=1.5); tap("Fechar", exact=True, wait=1.5); inteiro("tablet, de volta ao padrão")
+sh("input keyevent 4"); time.sleep(1); sh("input keyevent 4"); time.sleep(1.5)
+check("Padrão devolve os tamanhos", abs(larg("Buscar") - l0) < 4 and abs(larg("Casamentos") - a0) < 4, f"{larg('Buscar')}/{l0}, {larg('Casamentos')}/{a0}")
+sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --es pasta "{A}/Casamentos"'); time.sleep(7)
+tap("Mais", exact=True); tap("Tamanho e visualização…", exact=True)
+f = node(dump(), "Pastas, setlists e busca: Grade", exact=True)
+if f is None:
+    sh(f"input swipe {900} {2700} {900} {2300} 300"); time.sleep(1)
+for m in ("Lado a lado", "Lista", "Grade"):
+    check(f"modo {m}", tap(f"Pastas, setlists e busca: {m}", exact=True, wait=1.5)); shot("modo-" + m.replace(" ", "-"))
+sh("input keyevent 4"); time.sleep(1)
+sh("wm size 1080x2340; wm density 420"); time.sleep(5)
+sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(7)
+tap("Mais", exact=True); tap("Tamanho e visualização…", exact=True); shot("celular-painel")
+check("celular: painel cabe", node(dump(), "Fechar", exact=True) is not None and node(dump(), "Aumentar: Tela toda", exact=True) is not None)
+sh("input keyevent 4"); time.sleep(1)
+cfg("Separar cópias idênticas"); shot("celular-copias"); sh("input keyevent 4")
+sh("wm size reset; wm density reset")
+crash = adb("logcat", "-d", "-b", "crash")
+check("sem travamento", "estante" not in crash, crash[:300])
 print("==== FIM TAMANHO")

@@ -19,9 +19,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -56,7 +56,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -147,12 +146,13 @@ fun ListImportScreen(state: ExplorerState, lib: Library, onDone: (Int, String) -
         }
     }
     val back = { if (go) go = false else ListImport.close() }
-    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().imePadding()) {
+    FullDialog(back) {
+        Box {
+            Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = back, modifier = Modifier.size(56.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Fechar a lista") }
-                    Text("Setlists de uma lista", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 8.dp))
+                    Text("Setlists de uma lista", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    LookButton(state)
                 }
                 HorizontalDivider()
                 if (!go) {
@@ -254,12 +254,6 @@ private fun ListReview(state: ExplorerState, lib: Library, text: String, modifie
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 12.dp),
         )
-        Text(
-            "Toque numa música para trocar a partitura.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -270,6 +264,37 @@ private fun ListReview(state: ExplorerState, lib: Library, text: String, modifie
             if (hasCard) FilterChip(selected = card, onClick = { card = !card }, label = { Text(if (card) "✓ Com o cartão" else "Procurar também no cartão") })
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            // Dentro da lista, e não no rodapé: assim o botão de criar sempre cabe na tela.
+            item(key = "opcoes") {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    OutlinedTextField(
+                            value = folder,
+                            onValueChange = { folder = it },
+                            singleLine = true,
+                            label = { Text(if (n == 1) "Pasta de setlists (vazio = sem pasta)" else "Pasta onde criar os $n setlists (vazio = sem pasta)") },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (none > 0) {
+                            Row(Modifier.fillMaxWidth().clickable { keepMissing = !keepMissing }, verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = keepMissing, onCheckedChange = { keepMissing = it })
+                                Text("Guardar o lugar das que faltam ($none)", style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                        if (exist > 0) {
+                            Text(
+                                "$exist já ${if (exist == 1) "existe" else "existem"} nessa pasta com o mesmo nome: as músicas serão trocadas pelas desta lista.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    Text(
+                        "Toque numa música para trocar a partitura.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
             rv.blocks.forEach { b ->
                 val list = b.songs.filter { filter == 0 || levelOf(it) == (if (filter == 1) MatchLevel.CHECK else MatchLevel.NONE) }
                 if (list.isNotEmpty()) {
@@ -292,7 +317,7 @@ private fun ListReview(state: ExplorerState, lib: Library, text: String, modifie
                                 when (lv) { MatchLevel.SURE -> "✓"; MatchLevel.CHECK -> "?"; MatchLevel.NONE -> "✕" },
                                 color = when (lv) { MatchLevel.SURE -> Green; MatchLevel.CHECK -> Amber; MatchLevel.NONE -> MaterialTheme.colorScheme.error },
                                 style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.widthIn(min = 28.dp).padding(end = 4.dp),
                             )
                             Column(Modifier.weight(1f)) {
                                 Text(s.raw, style = MaterialTheme.typography.bodyLarge)
@@ -312,27 +337,7 @@ private fun ListReview(state: ExplorerState, lib: Library, text: String, modifie
         }
         HorizontalDivider()
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            OutlinedTextField(
-                value = folder,
-                onValueChange = { folder = it },
-                singleLine = true,
-                label = { Text(if (n == 1) "Pasta de setlists (vazio = sem pasta)" else "Pasta onde criar os $n setlists (vazio = sem pasta)") },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (none > 0) {
-                Row(Modifier.fillMaxWidth().clickable { keepMissing = !keepMissing }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = keepMissing, onCheckedChange = { keepMissing = it })
-                    Text("Guardar o lugar das que faltam ($none)", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            if (exist > 0) {
-                Text(
-                    "$exist já ${if (exist == 1) "existe" else "existem"} nessa pasta com o mesmo nome: as músicas serão trocadas pelas desta lista.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            ButtonRow(Modifier.fillMaxWidth()) {
                 if (none > 0) TextButton(onClick = {
                     val t = songs.filter { levelOf(it) == MatchLevel.NONE }.map { it.raw }.distinct().joinToString("\n")
                     (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Partituras que faltam", t))
@@ -370,13 +375,14 @@ private fun ChooseScore(state: ExplorerState, song: ListSong, current: String?, 
             withContext(Dispatchers.Default) { SearchIndex.search(q, false, 60).let { it.whole + it.part }.map { it.path } }
         }
     }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().imePadding()) {
+    FullDialog(onDismiss) {
+        Box {
+            Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss, modifier = Modifier.size(56.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Fechar a escolha") }
                     Text(song.raw, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 8.dp))
                     TextButton(onClick = { onPick(null) }) { Text("Sem partitura") }
+                    LookButton(state)
                 }
                 OutlinedTextField(
                     value = q, onValueChange = { q = it }, singleLine = true,
@@ -393,7 +399,7 @@ private fun ChooseScore(state: ExplorerState, song: ListSong, current: String?, 
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            SmallThumb(p)
+                            SmallThumb(p, state.thumbSize)
                             Column(Modifier.weight(1f)) {
                                 Text((if (p == current) "✓ " else "") + File(p).nameWithoutExtension, style = MaterialTheme.typography.bodyLarge)
                                 Text(shortDir(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -407,12 +413,13 @@ private fun ChooseScore(state: ExplorerState, song: ListSong, current: String?, 
 }
 
 @Composable
-private fun SmallThumb(path: String) {
+private fun SmallThumb(path: String, size: Int) {
+    val w = listOf(56, 84, 110, 150, 200, 260)[size.coerceIn(0, 5)]
     val ctx = LocalContext.current
-    val bmp by produceState<android.graphics.Bitmap?>(null, path) {
-        value = withContext(Dispatchers.IO) { try { Thumbs.load(ctx, Fs.entryOrMissing(File(path)), 240) } catch (e: Exception) { null } }
+    val bmp by produceState<android.graphics.Bitmap?>(null, path, size) {
+        value = withContext(Dispatchers.IO) { try { Thumbs.load(ctx, Fs.entryOrMissing(File(path)), gridPx(size)) } catch (e: Exception) { null } }
     }
-    Box(Modifier.size(84.dp, 112.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Box(Modifier.size(w.dp, (w * 4 / 3).dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
         bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize()) }
     }
 }
@@ -482,7 +489,7 @@ fun IndexExportDialog(state: ExplorerState, lib: Library, onDismiss: () -> Unit)
     }
     val f = made
     if (card == null) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Exportar a lista da biblioteca") },
             text = { Text("Quais arquivos entram na lista?") },
@@ -491,7 +498,7 @@ fun IndexExportDialog(state: ExplorerState, lib: Library, onDismiss: () -> Unit)
         )
         return
     }
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (f == null) "Fazendo a lista da biblioteca…" else "Lista pronta") },
         text = {

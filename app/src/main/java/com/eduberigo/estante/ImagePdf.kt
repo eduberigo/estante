@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -130,10 +129,7 @@ fun SaveImagesPdfDialog(files: List<File>, current: Int, lib: Library, onDismiss
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    ) {
+                    ButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                         OutlinedButton(onClick = { addTo = true }) { Text("Pôr em setlist") }
                         TextButton(onClick = onDismiss) { Text("Agora não") }
                         Button(onClick = { OpenRequest.file = done; onDismiss() }) { Text("Abrir") }
@@ -209,11 +205,7 @@ fun SaveImagesPdfDialog(files: List<File>, current: Int, lib: Library, onDismiss
                     )
                 }
 
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
                     if (saving) CircularProgressIndicator(Modifier.padding(end = 8.dp))
                     TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancelar") }
                     Button(

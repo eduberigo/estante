@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 /** Botão "⇅" no título de uma seção do Início. */
@@ -42,7 +41,7 @@ fun SortButton(what: String, onClick: () -> Unit) {
 @Composable
 fun SortDialog(what: String, list: String, onArrange: () -> Unit, onDismiss: () -> Unit) {
     val current = Order.mode(list)
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, scroll = true) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 16.dp)) {
                 Text(
@@ -65,11 +64,7 @@ fun SortDialog(what: String, list: String, onArrange: () -> Unit, onDismiss: () 
                         Text(m.label, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     OutlinedButton(onClick = onArrange) { Text("Arrumar a ordem livre…") }
                     TextButton(onClick = onDismiss) { Text("Fechar") }
                 }
@@ -90,7 +85,7 @@ class ArrangeGroup(val title: String?, items: List<Pair<String, String>>) {
 @Composable
 fun ArrangeDialog(title: String, groups: List<ArrangeGroup>, onDone: (List<ArrangeGroup>) -> Unit, onDismiss: () -> Unit) {
     val gs = remember { groups }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false), scroll = true) {
         Surface(Modifier.fillMaxWidth(0.92f), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 16.dp)) {
                 Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
@@ -145,10 +140,7 @@ fun ArrangeDialog(title: String, groups: List<ArrangeGroup>, onDone: (List<Arran
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
                     TextButton(onClick = onDismiss) { Text("Cancelar") }
                     TextButton(onClick = { onDone(gs); onDismiss() }) { Text("OK") }
                 }
@@ -223,7 +215,7 @@ internal fun openedTimes(opened: List<Opened>): Map<String, Long> {
 @Composable
 fun FileSortDialog(count: Int, onArrange: () -> Unit, onDismiss: () -> Unit) {
     val current = Order.fileSort()
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, scroll = true) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 16.dp)) {
                 Text("Ordenar pastas e arquivos", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 20.dp))
@@ -251,11 +243,7 @@ fun FileSortDialog(count: Int, onArrange: () -> Unit, onDismiss: () -> Unit) {
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     )
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     OutlinedButton(enabled = !tooMany && count > 1, onClick = onArrange) { Text("Arrumar esta pasta…") }
                     TextButton(onClick = onDismiss) { Text("Fechar") }
                 }

@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -369,7 +368,7 @@ internal fun PlayedContent(
                 modifier = Modifier.weight(1f),
             )
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+        ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             TextButton(enabled = songs.isNotEmpty(), onClick = {
                 onSaveSetlist("Tocadas — $name", shown.map { it.paths.last() })
             }) { Text("Salvar como setlist") }

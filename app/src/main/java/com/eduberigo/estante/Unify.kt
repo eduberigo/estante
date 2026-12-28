@@ -16,7 +16,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
@@ -399,7 +398,7 @@ internal fun UnifyContent(
             placeholder = { Text("Procurar música…") },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
         )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+        ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             Button(enabled = counts[1] > 0 && !busy, onClick = { confirm = true }) { Text("Unificar as decididas (${counts[1]})") }
         }
         HorizontalDivider(Modifier.padding(top = 4.dp))

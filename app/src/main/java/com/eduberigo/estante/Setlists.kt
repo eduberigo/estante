@@ -15,7 +15,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,7 +43,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -386,7 +384,7 @@ fun SetlistPicker(
         return
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, scroll = true) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 8.dp).fillMaxWidth()) {
                 Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
@@ -451,7 +449,7 @@ fun SetlistPicker(
                         PickerRow(R.drawable.ic_setlist, s.name, detail) { choose(s) }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+                ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                     TextButton(onClick = onDismiss) { Text("Cancelar") }
                 }
             }
@@ -492,7 +490,7 @@ fun SetlistItemDialog(
         }
         return
     }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onDismissRequest = onDismiss, scroll = true) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 8.dp).fillMaxWidth()) {
                 Text(
@@ -571,7 +569,7 @@ fun ExportDialog(s: Setlist, onDismiss: () -> Unit) {
     var withCrops by remember { mutableStateOf(true) }
     var withLook by remember { mutableStateOf(false) }
     val opts = Flatten.Opts(withNotes, withCrops, withLook, autoCrop)
-    Dialog(onDismissRequest = { if (busy == null) onDismiss() }) {
+    Dialog(onDismissRequest = { if (busy == null) onDismiss() }, scroll = true) {
         Surface(shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 8.dp).fillMaxWidth()) {
                 Text(
@@ -610,10 +608,7 @@ fun ExportDialog(s: Setlist, onDismiss: () -> Unit) {
                                 if (r.skipped.isNotEmpty()) "\nNão exportadas: ${r.skipped.joinToString()}" else "",
                             modifier = Modifier.padding(horizontal = 20.dp),
                         )
-                        Row(
-                            Modifier.fillMaxWidth().padding(20.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        ) {
+                        ButtonRow(Modifier.fillMaxWidth().padding(20.dp)) {
                             OutlinedButton(onClick = { Export.shareFiles(ctx, r.files) }) { Text("Compartilhar") }
                             val single = r.files.singleOrNull()?.takeIf { it.extension.equals("pdf", true) }
                             if (single != null) {

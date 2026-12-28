@@ -184,7 +184,7 @@ fun CropFileDialog(
     var running by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<String?>(null) }
     var links by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    androidx.compose.material3.AlertDialog(
+    AlertDialog(
         onDismissRequest = { if (!running) onDone(links) },
         title = { Text("Gravar recorte no arquivo") },
         text = {

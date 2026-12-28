@@ -228,6 +228,20 @@ class Prefs(ctx: Context) {
         get() = sp.getFloat("textScale", 1f)
         set(v) { sp.edit().putFloat("textScale", v).apply() }
 
+    /** Escala da tela toda. */
+    var uiScale: Float
+        get() = sp.getFloat("uiScale", 1f)
+        set(v) { sp.edit().putFloat("uiScale", v).apply() }
+
+    /** Largura das colunas da lista lado a lado e tamanho da lupa (posições em [Look]). */
+    var columnSize: Int
+        get() = sp.getInt("columnSize", 2)
+        set(v) { sp.edit().putInt("columnSize", v).apply() }
+
+    var searchSize: Int
+        get() = sp.getInt("searchSize", 2)
+        set(v) { sp.edit().putInt("searchSize", v).apply() }
+
     /** Leitor em tela cheia (esconde as barras do sistema). */
     /**
      * Tela cheia do leitor: 0 desligada, 1 só some a barra de cima (padrão), 2 total.
@@ -359,6 +373,8 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
         Prefs(ctx)
     }
     val explorer = remember {
+        Look.column = prefs.columnSize
+        Look.search = prefs.searchSize
         ExplorerState(prefs).also { st ->
             // Usados pelo teste automático: fixar pastas no Início e abrir uma pasta direto.
             // (testes) pasta no Início e na biblioteca
@@ -401,7 +417,7 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
         }
     }
     if (Incoming.reading) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = {},
             confirmButton = {},
             title = { Text("Lendo o setlist recebido…") },
@@ -428,7 +444,7 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
                 .then(if (r != null) Modifier.clearAndSetSemantics { } else Modifier)
         ) {
             androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * explorer.textScale),
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * explorer.uiScale, d.fontScale * explorer.textScale),
             ) {
                 ExplorerScreen(explorer, lib, onOpen = { files, i, title -> reading = Reading(files, i, title) })
             }

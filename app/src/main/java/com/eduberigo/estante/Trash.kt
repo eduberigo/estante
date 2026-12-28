@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -29,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import java.io.File
@@ -86,7 +84,7 @@ fun TrashDialog(
     fun forever(x: List<FileOps.TrashItem>) = scope.launch { onDeleteForever(x); refresh++ }
     val items by produceState<List<FileOps.TrashItem>?>(null, refresh) { value = FileOps.trashItems(volumes) }
     var confirm by remember { mutableStateOf<List<FileOps.TrashItem>?>(null) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false), scroll = true) {
         Surface(Modifier.fillMaxWidth(0.94f), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 8.dp)) {
                 val list = items
@@ -136,10 +134,7 @@ fun TrashDialog(
                         }
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     if (!list.isNullOrEmpty()) {
                         TextButton(onClick = { restore(list) }) { Text("Restaurar tudo") }
                         TextButton(onClick = { confirm = list }) { Text("Esvaziar") }

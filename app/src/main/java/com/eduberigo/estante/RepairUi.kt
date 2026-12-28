@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 /** Aviso no Início, acima dos setlists. */
@@ -62,7 +60,7 @@ fun RepairDialog(onReplace: (Missing) -> Unit, onReplaceSwap: (Swap) -> Unit, on
     val missing = SetlistRepair.missing
     val swaps = SetlistRepair.swaps
     var confirmNotes by remember { mutableStateOf<Swap?>(null) }
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false), scroll = true) {
         Surface(Modifier.fillMaxWidth(0.94f), shape = RoundedCornerShape(16.dp)) {
             Column(Modifier.padding(vertical = 8.dp)) {
                 Text(
@@ -124,10 +122,7 @@ fun RepairDialog(onReplace: (Missing) -> Unit, onReplaceSwap: (Swap) -> Unit, on
                         )
                     }
                 }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
+                ButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     if (swaps.isNotEmpty()) TextButton(onClick = { SetlistRepair.clearSwaps() }) { Text("OK, conferi as trocas") }
                     TextButton(onClick = onDismiss) { Text("Fechar") }
                 }

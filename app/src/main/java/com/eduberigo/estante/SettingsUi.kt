@@ -28,17 +28,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
 /** Espaço no fim das listas, para a lupa grande não cobrir o último item. */
-val SearchSpace = 112.dp
+val SearchSpace get() = (Look.searchDp + 24).dp
 
 /** Lupa grande, embaixo à direita da lista. */
 @Composable
 fun BigSearchButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    FloatingActionButton(onClick = onClick, shape = CircleShape, modifier = modifier.padding(16.dp).size(88.dp)) {
-        Icon(Icons.Filled.Search, "Buscar", Modifier.size(48.dp))
+    FloatingActionButton(onClick = onClick, shape = CircleShape, modifier = modifier.padding(16.dp).size(Look.searchDp.dp)) {
+        Icon(Icons.Filled.Search, "Buscar", Modifier.size((Look.searchDp * 0.55f).dp))
     }
 }
 
@@ -50,8 +49,8 @@ class SettingSection(val title: String, val items: List<SettingItem>)
 /** Tela de Configurações (tela cheia). Os liga/desliga ficam na tela; o resto abre a sua janela. */
 @Composable
 fun SettingsScreen(sections: List<SettingSection>, version: String, onDismiss: () -> Unit) {
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
+    FullDialog(onDismiss) {
+        androidx.compose.foundation.layout.Box {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss, modifier = Modifier.size(56.dp)) {
