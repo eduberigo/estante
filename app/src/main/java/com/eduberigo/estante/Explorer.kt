@@ -224,13 +224,13 @@ class ExplorerState(private val prefs: Prefs) {
     }
 
     fun updateColumn(v: Int) {
-        Look.column = v.coerceIn(0, Look.columns.lastIndex)
-        prefs.columnSize = Look.column
+        ViewSizes.column = v.coerceIn(0, ViewSizes.columns.lastIndex)
+        prefs.columnSize = ViewSizes.column
     }
 
     fun updateSearchSize(v: Int) {
-        Look.search = v.coerceIn(0, Look.searchSizes.lastIndex)
-        prefs.searchSize = Look.search
+        ViewSizes.search = v.coerceIn(0, ViewSizes.searchSizes.lastIndex)
+        prefs.searchSize = ViewSizes.search
     }
 
     /** Painel "Tamanho e visualização" aberto. */
@@ -3038,7 +3038,7 @@ private fun PasteBar(clip: ExplorerState.Clip, canPaste: Boolean, here: String, 
     }
 }
 
-internal val ColumnWidth get() = Look.columns[Look.column.coerceIn(0, Look.columns.lastIndex)].dp
+internal val ColumnWidth get() = ViewSizes.columns[ViewSizes.column.coerceIn(0, ViewSizes.columns.lastIndex)].dp
 
 /**
  * Lista de resultados (busca, navegação por artista…): uma coluna ou lado a lado,

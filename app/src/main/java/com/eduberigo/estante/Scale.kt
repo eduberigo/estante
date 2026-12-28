@@ -137,7 +137,7 @@ fun ButtonRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
 }
 
 /** Tamanhos que valem no app inteiro e não dependem da pasta aberta. */
-object Look {
+object ViewSizes {
     /** Lupa grande, em dp. */
     val searchSizes = listOf(56, 72, 88, 112)
     val searchNames = listOf("Pequena", "Média", "Grande", "Enorme")
@@ -185,10 +185,10 @@ fun ViewPanel(state: ExplorerState, bigScreen: Boolean, onDismiss: () -> Unit) {
                         state.textScale > TextMin + 0.01f, state.textScale < TextMax - 0.01f) { state.updateTextScale(state.textScale + it * 0.1f) }
                     Stepper("Miniaturas", "Na grade e nas listas", ThumbNames[state.thumbSize],
                         state.thumbSize > 0, state.thumbSize < ThumbNames.lastIndex) { state.updateThumbSize(state.thumbSize + it) }
-                    Stepper("Colunas", "Na lista lado a lado", Look.columnNames[Look.column],
-                        Look.column > 0, Look.column < Look.columns.lastIndex) { state.updateColumn(Look.column + it) }
-                    Stepper("Lupa da lista", null, Look.searchNames[Look.search],
-                        Look.search > 0, Look.search < Look.searchSizes.lastIndex) { state.updateSearchSize(Look.search + it) }
+                    Stepper("Colunas", "Na lista lado a lado", ViewSizes.columnNames[ViewSizes.column],
+                        ViewSizes.column > 0, ViewSizes.column < ViewSizes.columns.lastIndex) { state.updateColumn(ViewSizes.column + it) }
+                    Stepper("Lupa da lista", null, ViewSizes.searchNames[ViewSizes.search],
+                        ViewSizes.search > 0, ViewSizes.search < ViewSizes.searchSizes.lastIndex) { state.updateSearchSize(ViewSizes.search + it) }
                     Modes("Início", state.homeView) { state.pickHomeView(it) }
                     Modes("Pastas, setlists e busca", state.viewMode) { state.pickViewMode(it) }
                     val on = state.showPreviewPref ?: bigScreen

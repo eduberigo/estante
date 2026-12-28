@@ -323,7 +323,7 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
         }
     }
     FullDialog(onDismiss) {
-        Box {
+        androidx.compose.foundation.layout.Box {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onDismiss, modifier = Modifier.size(56.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Fechar cópias") }

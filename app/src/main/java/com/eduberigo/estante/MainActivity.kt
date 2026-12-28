@@ -233,7 +233,7 @@ class Prefs(ctx: Context) {
         get() = sp.getFloat("uiScale", 1f)
         set(v) { sp.edit().putFloat("uiScale", v).apply() }
 
-    /** Largura das colunas da lista lado a lado e tamanho da lupa (posições em [Look]). */
+    /** Largura das colunas da lista lado a lado e tamanho da lupa (posições em [ViewSizes]). */
     var columnSize: Int
         get() = sp.getInt("columnSize", 2)
         set(v) { sp.edit().putInt("columnSize", v).apply() }
@@ -373,8 +373,8 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
         Prefs(ctx)
     }
     val explorer = remember {
-        Look.column = prefs.columnSize
-        Look.search = prefs.searchSize
+        ViewSizes.column = prefs.columnSize
+        ViewSizes.search = prefs.searchSize
         ExplorerState(prefs).also { st ->
             // Usados pelo teste automático: fixar pastas no Início e abrir uma pasta direto.
             // (testes) pasta no Início e na biblioteca

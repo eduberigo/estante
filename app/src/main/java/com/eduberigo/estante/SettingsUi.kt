@@ -31,13 +31,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 
 /** Espaço no fim das listas, para a lupa grande não cobrir o último item. */
-val SearchSpace get() = (Look.searchDp + 24).dp
+val SearchSpace get() = (ViewSizes.searchDp + 24).dp
 
 /** Lupa grande, embaixo à direita da lista. */
 @Composable
 fun BigSearchButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    FloatingActionButton(onClick = onClick, shape = CircleShape, modifier = modifier.padding(16.dp).size(Look.searchDp.dp)) {
-        Icon(Icons.Filled.Search, "Buscar", Modifier.size((Look.searchDp * 0.55f).dp))
+    FloatingActionButton(onClick = onClick, shape = CircleShape, modifier = modifier.padding(16.dp).size(ViewSizes.searchDp.dp)) {
+        Icon(Icons.Filled.Search, "Buscar", Modifier.size((ViewSizes.searchDp * 0.55f).dp))
     }
 }
 
