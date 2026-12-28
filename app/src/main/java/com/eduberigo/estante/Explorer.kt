@@ -267,14 +267,7 @@ class ExplorerState(private val prefs: Prefs) {
     /** Depois de mover: favoritos e pastas do Início seguem os caminhos novos. */
     fun relink(moved: Map<String, String>) {
         if (moved.isEmpty()) return
-        fun map(p: String): String {
-            var q = p
-            while (q.length > 1) {
-                moved[q]?.let { return it + p.substring(q.length) }
-                q = q.substringBeforeLast('/', "")
-            }
-            return p
-        }
+        fun map(p: String) = relinked(moved, p)
         favorites = favorites.map(::map).distinct()
         favSet = favorites.toHashSet()
         prefs.favorites = favorites
@@ -1507,6 +1500,12 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                 }
             }
         }
+        if (PlanApply.open) PlanScreen(lib, state, onMoved = { map, out ->
+            relinkAll(map)
+            if (out.isNotEmpty()) { Excluded.add(out); SearchIndex.forget(out) }
+            state.reloadTick++
+            reindex(map.keys)
+        }, onBack = { paths -> Excluded.remove(paths) })
         if (indexExport) IndexExportDialog(state, lib) { indexExport = false }
         if (copiesOpen) CopiesScreen(state, lib, volumes, copiesDir, onReindex = { reindex() }) { copiesOpen = false }
 
@@ -1617,6 +1616,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                             SettingItem("Lixeira…", onClick = go { trashOpen = true }),
                             SettingItem("Backup…", onClick = go { backup = true }),
                             SettingItem("Separar cópias idênticas…", "Junta os repetidos numa pasta à parte; nada é apagado", onClick = go { copiesDir = null; copiesOpen = true }),
+                            SettingItem("Organizar pastas com um plano…", "Aplica uma lista de mudanças de pasta e nome; dá para desfazer", onClick = go { PlanApply.show(ctx) }),
                             SettingItem("Exportar a lista da biblioteca…", "Nomes, pastas e tamanhos, sem as partituras", onClick = go { indexExport = true }),
                         ),
                     ),

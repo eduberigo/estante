@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
             }
             val t = uri?.let { ListImport.read(this, it) } ?: i?.getStringExtra(Intent.EXTRA_TEXT)
             if (t.isNullOrBlank()) android.widget.Toast.makeText(this, "Não consegui ler esse texto", android.widget.Toast.LENGTH_LONG).show()
+            else if (OrganizePlan.isPlan(t)) PlanApply.show(this, t)
             else { ListImport.close(); ListImport.open(t, name) }
             return
         }

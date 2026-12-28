@@ -55,11 +55,7 @@ object Excluded {
     /** Depois de mover/renomear pelo app, a exclusão acompanha o caminho novo. */
     fun relink(moved: Map<String, String>) {
         if (moved.isEmpty() || set.isEmpty()) return
-        fun mapP(p: String): String {
-            moved[p]?.let { return it }
-            for ((a, b) in moved) if (p.startsWith("$a/")) return b + p.removePrefix(a)
-            return p
-        }
+        fun mapP(p: String) = relinked(moved, p)
         set = set.map(::mapP).toSet()
         save()
     }

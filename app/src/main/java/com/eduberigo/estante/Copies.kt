@@ -158,9 +158,10 @@ object Copies {
                 val files = ArrayList<ScanFile>()
                 val res = withContext(Dispatchers.IO) {
                     loadCache(ctx)
+                    PagesLook.init(ctx)
                     for (d in top) list(d, files, me) { n -> scope.launch { if (me.isActive) step = Step.Working("Listando os arquivos: $n") } }
                     var last = 0L
-                    CopiesPlan.plan(files, { me.ensureActive(); hash(it) }, Excluded::has) { a, b ->
+                    CopiesPlan.plan(files, { me.ensureActive(); hash(it) }, Excluded::has, { a, b -> me.ensureActive(); PagesLook.same(a, b) }) { a, b ->
                         me.ensureActive()
                         val t = System.currentTimeMillis()
                         if (t - last > 300) { last = t; scope.launch { if (me.isActive) step = Step.Working("Comparando o conteúdo de ${files.size} arquivos…", a, b) } }
@@ -205,9 +206,10 @@ object Copies {
                         writeReport(File(run, "livros.tsv"), found, chosen)
                         File(run, MAP).bufferedWriter().use { log ->
                             for (c in part) {
-                                val pairs = c.extra.pages.map { (n, f) -> f.path to c.keep.pages.getValue(n).path }
+                                val files = c.extra.pages.map { (n, f) -> f to c.keep.pages.getValue(n) }
+                                val pairs = files.map { (f, k) -> f.path to k.path }
                                 // Se algo mudou desde a comparação (arquivo que fica sumiu), não mexe.
-                                if (pairs.any { (a, b) -> !File(b).isFile || !File(a).isFile || File(a).length() != File(b).length() }) { skipped++; continue }
+                                if (files.any { (f, k) -> !File(k.path).isFile || File(f.path).length() != f.size || File(k.path).length() != k.size }) { skipped++; continue }
                                 // Anotações nas duas cópias da mesma página: deixa como está.
                                 if (pairs.any { (a, b) -> !AnnStore.load(ctx, a).isEmpty() && !AnnStore.load(ctx, b).isEmpty() }) { skipped++; continue }
                                 for ((a, b) in pairs) {
@@ -501,6 +503,12 @@ private fun FoundView(state: ExplorerState, lib: Library, volumes: List<Volume>,
                 "De ${st.files} arquivos olhados." + if (st.result.partial.isNotEmpty()) st.result.partial.size.let { n -> if (n == 1) " Mais 1 parecido, mas não igual por inteiro: fica onde está." else " Mais $n parecidos, mas não iguais por inteiro: ficam onde estão." } else "",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            list.count { it.redone }.let { n ->
+                if (n > 0) Text(
+                    "${if (n == 1) "1 deles é um PDF regravado" else "$n deles são PDFs regravados"} (OCR, por exemplo): as páginas foram comparadas pela imagem e são iguais.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (list.isNotEmpty()) Text(
                 "O app já escolheu qual fica em cada caso. Não precisa olhar um por um: toque em Separar. Se quiser manter alguma cópia, desmarque.",
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp),
@@ -526,7 +534,7 @@ private fun FoundView(state: ExplorerState, lib: Library, volumes: List<Volume>,
                     Checkbox(checked = c !in off, onCheckedChange = { if (c in off) off.remove(c) else off.add(c) })
                     Column(Modifier.weight(1f)) {
                         Text(
-                            c.extra.name + if (c.extra.pages.size > 1) "  (${c.extra.pages.size} páginas)" else "",
+                            c.extra.name + if (c.extra.pages.size > 1) "  (${c.extra.pages.size} páginas)" else if (c.redone) "  (regravado)" else "",
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         Text("sai de: ${short(c.extra.dir)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

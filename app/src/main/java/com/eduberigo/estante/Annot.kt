@@ -93,9 +93,8 @@ object AnnStore {
             try {
                 val o = JSONObject(f.readText())
                 val p = o.optString("path")
-                val np = moved[p] ?: moved.entries.firstOrNull { p.startsWith(it.key + "/") }
-                    ?.let { it.value + p.removePrefix(it.key) }
-                if (np != null && np != p) {
+                val np = relinked(moved, p)
+                if (np != p) {
                     save(ctx, np, parse(o))
                     f.delete()
                 }

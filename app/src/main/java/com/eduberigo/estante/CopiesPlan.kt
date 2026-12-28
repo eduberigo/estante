@@ -19,8 +19,8 @@ class Book(val dir: String, val name: String, val family: String, val marked: Bo
     }
 }
 
-/** [extra] é cópia de [keep]: todas as páginas de [extra] existem iguais em [keep]. */
-class CopyPair(val extra: Book, val keep: Book)
+/** [extra] é cópia de [keep]: todas as páginas de [extra] existem iguais em [keep]. [redone] = PDF regravado (OCR…): páginas iguais, bytes não. */
+class CopyPair(val extra: Book, val keep: Book, val redone: Boolean = false)
 
 class CopiesPlanResult(val books: List<Book>, val copies: List<CopyPair>, val partial: List<CopyPair>)
 
@@ -70,10 +70,19 @@ object CopiesPlan {
     private fun place(b: Book, hidden: (String) -> Boolean) =
         (if (b.dir.startsWith("/storage/") && !b.dir.startsWith("/storage/emulated")) 1 else 0) + (if (hidden(b.dir)) 2 else 0)
 
+    // Pastas de contexto (evento, repertório, tema): a música fica na pasta do artista ou do gênero.
+    private val context = Regex("(^sets?\\b|fich[aá]rio|casamento|^naty e|sele[cç]|^romanticas|^brahma$|^gala$|cantoras|repert[oó]rio|^emotions|^tirar$|para gringos)", RegexOption.IGNORE_CASE)
+
+    /** PDF com quase o mesmo tamanho: pode ser o mesmo, regravado. */
+    private fun close(a: ScanFile, b: ScanFile) =
+        a.path.endsWith(".pdf", true) && b.path.endsWith(".pdf", true) && kotlin.math.abs(a.size - b.size) <= maxOf(200L, minOf(a.size, b.size) / 500)
+
     /** Qual fica (depois de [place]): o mais completo; depois sem "(1)"; depois fora de pastas de bagunça; depois o de caminho mais curto. */
     private val best = compareByDescending<Book> { it.pages.size }
         .thenBy { it.marked }
         .thenBy { b -> b.dir.split('/').count { messy.containsMatchIn(it) } }
+        .thenBy { b -> b.dir.split('/').count { context.containsMatchIn(it) } }
+        .thenByDescending { "/A to Z songs/" in it.dir }
         .thenBy { it.dir.count { c -> c == '/' } }
         .thenBy { it.dir }.thenBy { it.name }
 
@@ -82,6 +91,7 @@ object CopiesPlan {
         files: List<ScanFile>,
         hash: (ScanFile) -> String?,
         hidden: (String) -> Boolean = { false },
+        look: (ScanFile, ScanFile) -> Boolean = { _, _ -> false },
         progress: (Int, Int) -> Unit = { _, _ -> },
     ): CopiesPlanResult {
         val order = compareBy<Book> { place(it, hidden) }.then(best)
@@ -95,19 +105,25 @@ object CopiesPlan {
             for (b in fam.sortedWith(order)) {
                 var match: Book? = null
                 var near: Book? = null
+                var redone = false
                 for (k in kept) {
-                    val sameSize = b.pages.count { (n, f) -> k.pages[n]?.size == f.size }
+                    redone = false
+                    val sameSize = b.pages.count { (n, f) -> k.pages[n]?.let { it.size == f.size || close(it, f) } == true }
                     if (sameSize == 0) continue
                     fun same(e: Map.Entry<String, ScanFile>): Boolean {
                         val o = k.pages[e.key] ?: return false
-                        if (o.size != e.value.size) return false
-                        val a = hash(e.value) ?: return false
-                        return a == hash(o)
+                        if (o.size == e.value.size) {
+                            val a = hash(e.value) ?: return false
+                            if (a == hash(o)) return true
+                        }
+                        if (!close(o, e.value) || !look(e.value, o)) return false
+                        redone = true
+                        return true
                     }
                     if (sameSize == b.pages.size && b.pages.entries.all { same(it) }) { match = k; break }
-                    if (near == null && sameSize * 2 >= b.pages.size && same(b.pages.entries.first { (n, f) -> k.pages[n]?.size == f.size })) near = k
+                    if (near == null && sameSize * 2 >= b.pages.size && same(b.pages.entries.first { (n, f) -> k.pages[n]?.let { it.size == f.size || close(it, f) } == true })) near = k
                 }
-                if (match != null) copies.add(CopyPair(b, match))
+                if (match != null) copies.add(CopyPair(b, match, redone))
                 else {
                     if (near != null) partial.add(CopyPair(b, near))
                     kept.add(b)

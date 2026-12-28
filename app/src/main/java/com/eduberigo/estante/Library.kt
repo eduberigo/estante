@@ -327,17 +327,21 @@ class Library(ctx: Context) {
     /** Depois de mover arquivos/pastas, aponta os setlists para os caminhos novos. */
     fun relink(moved: Map<String, String>) {
         if (moved.isEmpty()) return
-        fun map(p: String): String {
-            moved[p]?.let { return it }
-            for ((a, b) in moved) if (p.startsWith("$a/")) return b + p.removePrefix(a)
-            return p
-        }
+        fun map(p: String) = relinked(moved, p)
         setlists = setlists.map { sl -> sl.copy(items = sl.items.map { it.copy(path = map(it.path)) }) }
         saveSetlists()
         Ratings.relink(moved)
         if (opened.any { o -> map(o.path) != o.path }) {
             opened = opened.map { it.copy(path = map(it.path)) }
             saveOpened()
+        }
+        // As vezes tocadas acompanham o arquivo.
+        if (history.any { map(it.path) != it.path }) {
+            history = history.map { it.copy(path = map(it.path)) }
+            try {
+                histFile.writeText(history.joinToString("") { "${it.time}\t${it.seconds}\t${it.path}\n" })
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -593,11 +597,7 @@ object Ratings {
 
     fun relink(moved: Map<String, String>) {
         if (moved.isEmpty()) return
-        fun mapP(p: String): String {
-            moved[p]?.let { return it }
-            for ((a, b) in moved) if (p.startsWith("$a/")) return b + p.removePrefix(a)
-            return p
-        }
+        fun mapP(p: String) = relinked(moved, p)
         map = map.entries.associate { mapP(it.key) to it.value }
         save()
     }

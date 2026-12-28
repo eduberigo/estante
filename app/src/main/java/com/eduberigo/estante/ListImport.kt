@@ -87,7 +87,7 @@ object ListImport {
     fun read(ctx: Context, uri: Uri): String? = try {
         ctx.contentResolver.openInputStream(uri)?.use { i ->
             val b = i.readBytes()
-            if (b.size > 2_000_000 || b.take(2000).any { it == 0.toByte() }) null else {
+            if ((b.size > 2_000_000 && !String(b, 0, 40, Charsets.UTF_8).startsWith(OrganizePlan.HEAD)) || b.size > 40_000_000 || b.take(2000).any { it == 0.toByte() }) null else {
                 val u = b.toString(Charsets.UTF_8)
                 if (u.contains('\uFFFD')) b.toString(Charsets.ISO_8859_1) else u
             }
