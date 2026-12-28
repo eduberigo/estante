@@ -257,7 +257,7 @@ object Copies {
             .map { d -> Run(d, File(d, MAP).useLines { l -> l.count { it.isNotBlank() } }) }
     }
 
-    fun giveBack(run: File, state: ExplorerState) {
+    fun giveBack(run: File, state: ExplorerState, onReindex: () -> Unit) {
         job?.cancel()
         step = Step.Working("Devolvendo…")
         job = scope.launch {
@@ -284,7 +284,7 @@ object Copies {
                     } else File(run, MAP).writeText(left.joinToString("\n") + "\n")
                 }
                 state.reloadTick++
-                state.reindex()
+                onReindex()
                 step = Step.Done("$ok arquivos voltaram para onde estavam." + if (bad > 0) "\n\n$bad ficaram, porque já existe outro arquivo com o mesmo nome no lugar." else "", null)
             } catch (e: Exception) {
                 step = Step.Done("Parou: ${e.message}", null)
@@ -299,7 +299,7 @@ private fun short(p: String) = p.removePrefix("/storage/emulated/0/").replace(Re
 
 /** Tela "Separar cópias idênticas". [start] = pasta já escolhida (segurar o dedo numa pasta). */
 @Composable
-fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, start: File?, onDismiss: () -> Unit) {
+fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, start: File?, onReindex: () -> Unit, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val st = Copies.step
     val act = ctx as? Activity
@@ -345,7 +345,7 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
                         if (runs.isNotEmpty()) {
                             HorizontalDivider()
                             Text("Já separadas", style = MaterialTheme.typography.titleMedium)
-                            runs.forEach { r -> RunRow(state, r) }
+                            runs.forEach { r -> RunRow(state, r, onReindex) }
                         }
                     }
                     is Copies.Step.Working -> Column(Modifier.weight(1f).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -366,7 +366,7 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
                         Text("Pronto", style = MaterialTheme.typography.titleLarge)
                         Text(st.text)
                         val r = st.run
-                        if (r != null) runs.firstOrNull { it.dir == r }?.let { RunRow(state, it) }
+                        if (r != null) runs.firstOrNull { it.dir == r }?.let { RunRow(state, it, onReindex) }
                         Button(onClick = { Copies.reset() }) { Text("OK") }
                     }
                 }
@@ -376,7 +376,7 @@ fun CopiesScreen(state: ExplorerState, lib: Library, volumes: List<Volume>, star
 }
 
 @Composable
-private fun RunRow(state: ExplorerState, r: Copies.Run) {
+private fun RunRow(state: ExplorerState, r: Copies.Run, onReindex: () -> Unit) {
     val ctx = LocalContext.current
     var ask by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
@@ -391,7 +391,7 @@ private fun RunRow(state: ExplorerState, r: Copies.Run) {
         onDismissRequest = { ask = false },
         title = { Text("Devolver tudo?") },
         text = { Text("Os ${r.files} arquivos voltam para as pastas de onde saíram.") },
-        confirmButton = { TextButton(onClick = { ask = false; Copies.giveBack(r.dir, state) }) { Text("Devolver") } },
+        confirmButton = { TextButton(onClick = { ask = false; Copies.giveBack(r.dir, state, onReindex) }) { Text("Devolver") } },
         dismissButton = { TextButton(onClick = { ask = false }) { Text("Cancelar") } },
     )
 }

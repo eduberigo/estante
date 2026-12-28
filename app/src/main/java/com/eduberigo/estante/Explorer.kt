@@ -1457,7 +1457,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             }
         }
         if (indexExport) IndexExportDialog(state, lib) { indexExport = false }
-        if (copiesOpen) CopiesScreen(state, lib, volumes, copiesDir) { copiesOpen = false }
+        if (copiesOpen) CopiesScreen(state, lib, volumes, copiesDir, onReindex = { reindex() }) { copiesOpen = false }
 
         setItem?.let { (e, i) ->
             SetlistItemDialog(
