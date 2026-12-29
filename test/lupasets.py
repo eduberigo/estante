@@ -7,8 +7,26 @@ adb("root"); time.sleep(4); adb("wait-for-device"); adb("logcat", "-c", "-b", "c
 FILES = f"/data/data/{PKG}/files"; os.makedirs("out", exist_ok=True)
 
 
-def snap(n):
-    open(f"out/{n}.png", "wb").write(subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout)
+import base64
+def shot(name):
+    """Foto da tela, também no registro (em texto), para conferir sem baixar o pacote."""
+    import base64, io
+    from PIL import Image
+    os.makedirs("out", exist_ok=True)
+    sh("screencap -p /sdcard/s.png"); adb("pull", "/sdcard/s.png", f"out/{name}.png")
+    try:
+        im = Image.open(f"out/{name}.png").convert("RGB"); im.thumbnail((1100, 1100))
+        o = io.BytesIO(); im.save(o, "JPEG", quality=60)
+        x = base64.b64encode(o.getvalue()).decode()
+        for i in range(0, len(x), 4000):
+            print(f"FOTO {name} {x[i:i + 4000]}", flush=True)
+    except Exception as e:
+        print("   (foto falhou)", e)
+
+
+
+
+snap = shot
 
 
 def st(i, n, f, *p):
@@ -43,7 +61,7 @@ t = busca("ship")
 check("palavra inteira: não acha dentro de outra", "Friendship" not in t, str(t))
 t = busca("cruz"); snap("lupa-2")
 check("começo da palavra; muitos ficam recolhidos", "Setlists (9)" in t and "▸ Mais 4 setlists" in t and "Dia 1 - Set 1" in t and "Dia 9 - Set 9" not in t, str(t))
-tap("▸ Mais 4 setlists", exact=True); t = texts(); check("mostrar todos", "Dia 9 - Set 9" in t, str(t))
+tap("▸ Mais 4 setlists", exact=True); t = texts(); check("mostrar todos", "Dia 6 - Set 6" in t and not any(v.startswith("▸ Mais") for v in t), str(t))
 t = busca("cruzeiro dia 3"); check("pasta + nome", "Setlists (1)" in t and "Dia 3 - Set 3" in t, str(t))
 
 # Em quais setlists a partitura está: na busca, na pré-visualização e no leitor
