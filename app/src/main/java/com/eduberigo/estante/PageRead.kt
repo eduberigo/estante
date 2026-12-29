@@ -333,7 +333,8 @@ object PageRead {
                                 }
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (_: Throwable) {   // uma página estragada não para o resto
+                            } catch (e: Throwable) {   // uma página estragada não para o resto
+                                android.util.Log.w("Estante", "leitura do meio: ${f.name}", e)
                                 done.addAndGet((n - 2 - i).coerceAtLeast(0))
                             }
                         }

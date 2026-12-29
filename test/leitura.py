@@ -77,10 +77,17 @@ check("cifra separada de partitura", f("Trem Bala.pdf", 4) == "cifra" and f("Tre
 check("imagem", f("foto.jpg", 4) == "partitura" and "misty" in f("foto.jpg", 7).lower())
 check("nenhum arquivo mudou", ls(T) == antes)
 sh("input keyevent 4"); time.sleep(1)
+import sqlite3
+for x in ("", "-wal", "-shm"): adb("pull", f"/data/data/{PKG}/databases/textos.db{x}", f"out/textos.db{x}")
+try:
+    q = sqlite3.connect("out/textos.db")
+    for l in q.execute("SELECT caminho, pagina, corpo, junto FROM pg JOIN doc ON doc.id=pg.doc JOIN txt ON txt.docid=pg.id ORDER BY 1, 2").fetchall(): print("    TXT", repr(l)[:300])
+except Exception as e: print("    banco:", e)
+print(adb("logcat", "-d", "-s", "Estante:W")[-1500:])
 # --- busca pelo texto das páginas
 sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --es buscar "yesterday"'); time.sleep(8)
 t = texts(); check("sem o texto das páginas, nada", not any("Livro Um" in v for v in t), str(t[:14]))
-tap("Texto das páginas", exact=True, wait=3); t = texts(); shot("texto-busca")
+tap("Texto das páginas", exact=True, wait=3); t = texts(); shot("texto-busca"); print(adb("logcat", "-d", "-s", "Estante:E")[-1500:])
 check("acha a letra separada em sílabas e diz a página", any(v.startswith("Livro Um") for v in t) and any(v.startswith("p. 3") for v in t), str(t[:24]))
 tap("Livro Um", wait=3); shot("texto-previa"); t = texts()
 check("prévia já na página 3", any(re.search(r"\b3 ?/ ?5\b|3 de 5", v) for v in t), str([v for v in t if "5" in v][:8]))

@@ -292,6 +292,7 @@ class ExplorerState(private val prefs: Prefs) {
     /** Achadas pelo texto das páginas: caminho → onde. */
     var textHits by mutableStateOf<Map<String, PageText.Hit>>(emptyMap())
     var textEntries by mutableStateOf<List<Entry>>(emptyList())
+    var textError by mutableStateOf<String?>(null)
 
     var searchWhole by mutableStateOf(prefs.searchWhole)
         private set
@@ -855,7 +856,9 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         state.resultsPart = f.part
         val hits = if (!state.searchText || q.isBlank()) emptyList() else withContext(Dispatchers.IO) {
             val have = f.whole.mapTo(HashSet()) { it.path }
-            try { PageText.search(ctx, q, state.searchWhole).filter { it.path !in have }.map { it to Fs.entry(File(it.path)) } } catch (_: Exception) { emptyList() }
+            try { PageText.search(ctx, q, state.searchWhole).filter { it.path !in have }.map { it to Fs.entry(File(it.path)) }.also { state.textError = null } } catch (e: Exception) {
+                android.util.Log.e("Estante", "busca no texto", e); state.textError = e.message ?: e.javaClass.simpleName; emptyList()
+            }
         }
         state.textHits = hits.associate { it.first.path to it.first }
         state.textEntries = hits.map { it.second }
@@ -2092,7 +2095,7 @@ private fun SearchInfo(state: ExplorerState, roots: List<File>, onLibrary: () ->
             if (read == 0) androidx.compose.material3.TextButton(onClick = { PageRead.open = true }, contentPadding = PaddingValues(0.dp)) {
                 Text("Nenhuma página foi lida ainda. Ler as páginas…", style = MaterialTheme.typography.labelMedium)
             } else if (read > 0) Text(
-                "No texto das páginas: ${state.textEntries.size} ($read arquivos já lidos)",
+                state.textError?.let { "A busca no texto não funcionou: $it" } ?: "No texto das páginas: ${state.textEntries.size} ($read arquivos já lidos)",
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

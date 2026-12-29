@@ -147,7 +147,7 @@ object PageText {
         val by = LinkedHashMap<String, MutableList<R>>()
         val phrase = w.joinToString(" ")
         open(ctx).rawQuery(
-            "SELECT caminho, pagina, lugares, corpo FROM txt JOIN pg ON pg.id=txt.docid JOIN doc ON doc.id=pg.doc WHERE txt MATCH ? ORDER BY caminho, pagina LIMIT 3000", arrayOf(m),
+            "SELECT caminho, pagina, lugares, corpo FROM (SELECT docid AS i, corpo FROM txt WHERE txt MATCH ?) JOIN pg ON pg.id=i JOIN doc ON doc.id=pg.doc ORDER BY caminho, pagina LIMIT 3000", arrayOf(m),
         ).use { c -> while (c.moveToNext()) by.getOrPut(c.getString(0)) { ArrayList() }.add(R(c.getString(0), c.getInt(1), build(c.getString(2), c.getString(3)))) }
         val out = ArrayList<Pair<Int, Hit>>()
         for ((p, l) in by) {
