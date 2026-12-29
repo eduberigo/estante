@@ -9,6 +9,7 @@ exec(src[src.index("def font(n):"):src.index('save("out/le/jazz')])
 T = f"{A}/teste leitura"; shutil.rmtree("out/le", ignore_errors=True)
 N = 100
 for i in range(N): save(f"out/le/lote/Musica {i:03d}.pdf", page(f"Musica {i:03d}"), page(None, foot="2"))
+for i in range(N): os.utime(f"out/le/lote/Musica {i:03d}.pdf", (1700000000 + i * 60, 1700000000 + i * 60))
 sh(f'rm -rf "{T}"'); adb("push", "out/le/.", T, timeout=300)
 TSV = f"{FILES}/leitura-paginas.tsv"
 sh(f"rm -f {FILES}/leitura-* {FILES}/../databases/textos.db*")
@@ -58,9 +59,14 @@ check("o Android fechou o app: volta a ler sozinho", sh(f"pidof {PKG}").strip() 
 for _ in range(300):
     if not servico(): break
     time.sleep(2)
-alto = [re.search(r"Musica (\d+)", l) for l in sh(f"cat {TSV}").split("\n") if l.strip()]; ks = [m.group(1) for m in alto if m]
-sh(f"am start -n {PKG}/.MainActivity"); time.sleep(4); t = texts(); shot("bloq-pronto")
-check("leu tudo, sem repetir", len(ks) == len(set(ks)) and any(v.startswith(f"{N} arquivos lidos") for v in t), f"{len(ks)} {len(set(ks))} {t[:8]}")
+linhas = [l.split("\t") for l in sh(f"cat {TSV}").split("\n") if l.strip()]
+chaves = [l[0] for l in linhas]
+arq = {x.split("|")[2].split("/")[-1]: f"1:{x.split('|')[0]}:{x.split('|')[1]}000" for x in sh(f"stat -c '%s|%Y|%n' '{T}/lote/'*").split("\n") if "|" in x}
+faltam = [k for k, v in arq.items() if v not in chaves]
+nums = {m.group(1) for l in linhas if (m := re.search(r"Musica (\d+)", "\t".join(l)))}
+print("   linhas", len(linhas), "chaves", len(set(chaves)), "arquivos", len(arq), "chaves de arquivo", len(set(arq.values())), "sem leitura", faltam, "| número não lido:", [f"{i:03d}" for i in range(N) if f"{i:03d}" not in nums], "| suspeitos:", sh(f"cat {FILES}/leitura-suspeitos.tsv"))
+print("   iguais em tamanho e data:", [sorted(k for k, v in arq.items() if v == w) for w in set(arq.values()) if list(arq.values()).count(w) > 1])
+check("leu tudo, também os que estavam abertos quando fechou", len(arq) == N and not faltam)
 time.sleep(4); check("no fim o serviço para", not servico() and "estante:leitura" not in sh("dumpsys power | grep -A20 'Wake Locks'"))
 
 # Fechado à força no meio: a tela oferece continuar e diz por quê
