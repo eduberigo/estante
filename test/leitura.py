@@ -89,7 +89,7 @@ sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --es buscar "ye
 t = texts(); check("sem o texto das páginas, nada", not any("Livro Um" in v for v in t), str(t[:14]))
 tap("Texto das páginas", exact=True, wait=3); t = texts(); shot("texto-busca"); print(adb("logcat", "-d", "-s", "Estante:E")[-1500:])
 check("acha a letra separada em sílabas e diz a página", any(v.startswith("Livro Um") for v in t) and any(v.startswith("p. 3") for v in t), str(t[:24]))
-tap("Livro Um", wait=3); shot("texto-previa"); t = texts()
+hide_ime(); tap("Livro Um", wait=3); shot("texto-previa"); t = texts()
 check("prévia já na página 3", any(re.search(r"\b3 ?/ ?5\b|3 de 5", v) for v in t), str([v for v in t if "5" in v][:8]))
 tap("Livro Um", wait=5); shot("texto-leitor"); t = texts()
 if not any("p. 3" in v for v in t):
