@@ -54,7 +54,7 @@ object PlanApply {
     sealed class Step {
         data object Pick : Step()
         class Working(val text: String, val done: Int = 0, val total: Int = 0) : Step()
-        class Ready(val plan: OrganizePlan, val ok: List<PlanMove>, val missing: Int, val busy: Int, val other: Int, val sets: List<PlanSet>, val out: List<String>) : Step()
+        class Ready(val plan: OrganizePlan, val ok: List<PlanMove>, val missing: Int, val busy: Int, val other: Int, val sets: List<PlanSet>, val out: List<String>, val songs: List<Pair<PlanSong, String>> = emptyList()) : Step()
         class Done(val text: String) : Step()
     }
 
@@ -96,10 +96,15 @@ object PlanApply {
         val dest = HashSet<String>()
         // Nome sem extensão → arquivos da pasta com esse nome (cada pasta é lida uma vez).
         val dirs = HashMap<String, Map<String, List<String>>>()
+        // A lista de livros simplifica alguns nomes ("X - Cópia", páginas "X 01.jpg"): procura também por ela.
+        val byBook = HashMap<String, Map<String, List<String>>>()
+        fun booksOf(d: String) = CopiesPlan.books(File(d).listFiles().orEmpty().filter { it.isFile && !it.name.startsWith(".") }.map { ScanFile(it.path, 0) })
+            .filter { it.pages.size == 1 }.groupBy({ it.name.lowercase() }, { it.pages.values.first().path })
         fun real(path: String): List<String> {
             val d = path.substringBeforeLast('/')
             return dirs.getOrPut(d) { File(d).list().orEmpty().filter { !it.startsWith(".") }.groupBy { it.substringBeforeLast('.').lowercase() } }[
                 path.substringAfterLast('/').lowercase()].orEmpty().map { "$d/$it" }.filter { File(it).isFile }
+                .ifEmpty { byBook.getOrPut(d) { booksOf(d) }[path.substringAfterLast('/').lowercase()].orEmpty() }
         }
         val moves = p.moves.flatMap { m ->
             if (!m.noExt) listOf(m) else real(m.from).map { PlanMove(it, m.to + "." + it.substringAfterLast('.')) }.ifEmpty { missing++; emptyList() }
@@ -115,7 +120,8 @@ object PlanApply {
                 else -> ok.add(m)
             }
         }
-        return Step.Ready(p, ok, missing, busy, other, p.sets.filter { File(it.dir).isDirectory }, p.out.filter { File(it).exists() } + p.outNoExt.flatMap(::real))
+        return Step.Ready(p, ok, missing, busy, other, p.sets.filter { File(it.dir).isDirectory }, p.out.filter { File(it).exists() } + p.outNoExt.flatMap(::real),
+            p.songs.flatMap { s -> (if (File(s.path).isFile) listOf(s.path) else real(s.path).take(1)).map { s to it } })
     }
 
     // ---- planos já aplicados (para desfazer)
@@ -136,6 +142,10 @@ object PlanApply {
                 for ((folder, l) in lists.filter { it.second.isNotEmpty() }.groupBy { it.first.folder }) {
                     val new = l.filter { (s, _) -> lib.setlists.none { it.name == s.name && (it.folder ?: "") == folder } }
                     if (new.isNotEmpty()) sets += lib.importLists(new.map { (s, i) -> s.name to i }, folder.ifEmpty { null })
+                }
+                for ((folder, l) in r.songs.groupBy { it.first.folder }) {
+                    val new = l.groupBy({ it.first.list }, { SetItem(it.second) }).filter { (n, _) -> lib.setlists.none { it.name == n && (it.folder ?: "") == folder } }
+                    if (new.isNotEmpty()) sets += lib.importLists(new.toList(), folder.ifEmpty { null })
                 }
                 val log = File(dir(ctx), SimpleDateFormat("yyyy-MM-dd HH'h'mm'm'ss", Locale.ROOT).format(Date()) + " - " + r.plan.name.replace(Regex("[\\\\/:*?\"<>|\\t]"), " ").take(60) + ".tsv")
                 withContext(Dispatchers.IO) {
@@ -296,7 +306,7 @@ private fun ReadyView(st: PlanApply.Step.Ready, modifier: Modifier, onApply: () 
             Text(st.plan.name, style = MaterialTheme.typography.titleMedium)
             Text("${st.ok.size} mudanças, em ${groups.size} pastas de destino. Toque numa pasta para ver os arquivos.")
             val notes = listOfNotNull(
-                if (st.sets.isNotEmpty()) "${st.sets.size} setlists novos" else null,
+                (st.sets.size + st.songs.distinctBy { it.first.folder to it.first.list }.size).let { if (it > 0) "$it setlists novos" else null },
                 if (st.out.isNotEmpty()) "${st.out.size} itens saem do app (continuam no aparelho)" else null,
                 if (st.missing > 0) "${st.missing} já não estão no lugar: ficam de fora" else null,
                 if (st.busy > 0) "${st.busy} já têm outro arquivo com o mesmo nome no destino: ficam onde estão" else null,
@@ -324,7 +334,7 @@ private fun ReadyView(st: PlanApply.Step.Ready, modifier: Modifier, onApply: () 
         HorizontalDivider()
         ButtonRow(Modifier.fillMaxWidth().padding(12.dp)) {
             TextButton(onClick = PlanApply::back) { Text("Voltar") }
-            Button(enabled = st.ok.isNotEmpty() || st.out.isNotEmpty() || st.sets.isNotEmpty(), onClick = onApply) { Text("Aplicar ${st.ok.size} mudanças") }
+            Button(enabled = st.ok.isNotEmpty() || st.out.isNotEmpty() || st.sets.isNotEmpty() || st.songs.isNotEmpty(), onClick = onApply) { Text("Aplicar ${st.ok.size} mudanças") }
         }
     }
 }

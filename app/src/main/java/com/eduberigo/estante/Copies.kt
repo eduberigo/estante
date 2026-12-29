@@ -363,7 +363,7 @@ object Copies {
 
 private fun short(p: String) = p.removePrefix("/storage/emulated/0/").replace(Regex("^/storage/[^/]+/"), "Cartão/").replace("/", " › ")
 
-private val systemDirs = setOf(
+internal val systemDirs = setOf(
     Copies.FOLDER, "Estante-Lixeira", "Android", "LOST.DIR", "DCIM", "Alarms", "Audiobooks", "Movies", "Music", "Notifications",
     "Pictures", "Podcasts", "Recordings", "Ringtones",
 )

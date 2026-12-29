@@ -1509,6 +1509,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
             state.reloadTick++
             reindex(map.keys)
         }, onBack = { paths -> Excluded.remove(paths) })
+        if (PageRead.open) PageReadScreen(state, volumes)
         if (indexExport) IndexExportDialog(state, lib) { indexExport = false }
         if (copiesOpen) CopiesScreen(state, lib, volumes, copiesDir, onReindex = { reindex() }) { copiesOpen = false }
 
@@ -1620,6 +1621,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                             SettingItem("Backup…", onClick = go { backup = true }),
                             SettingItem("Separar cópias idênticas…", "Junta os repetidos numa pasta à parte; nada é apagado", onClick = go { copiesDir = null; copiesOpen = true }),
                             SettingItem("Organizar pastas com um plano…", "Aplica uma lista de mudanças de pasta e nome; dá para desfazer", onClick = go { PlanApply.show(ctx) }),
+                            SettingItem("Ler as páginas…", "Separa partitura de cifra e lê o título na folha, para conferir os nomes", onClick = go { PageRead.open = true }),
                             SettingItem("Exportar a lista da biblioteca…", "Nomes, pastas e tamanhos, sem as partituras", onClick = go { indexExport = true }),
                         ),
                     ),
