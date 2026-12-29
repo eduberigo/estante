@@ -481,9 +481,11 @@ object Meta {
         val raw = if (n.contains(" - ")) n.split(" - ") else listOf(n.replace('_', ' '))
         val all = raw.map { it.trim() }.filter { it.isNotEmpty() }
         val album = if (raw.size >= 3) Album.inName(n) else null
+        // Depois do álbum só vêm gênero, tom e andamento: "Alimony - 19100 - antiga" não tem artista.
+        val at = if (album == null) -1 else all.indexOfFirst { it == album || Album.full(it) != null }
         val useful = all.filterIndexed { i, p ->
             val low = p.lowercase()
-            !(i > 0 && album != null && (p == album || Album.full(p) != null)) && !keyRe.matches(p) && !bpmRe.matches(p) && !longNum.matches(p) &&
+            !(i > 0 && album != null && (p == album || Album.full(p) != null)) && !(at in 1 until i) && !keyRe.matches(p) && !bpmRe.matches(p) && !longNum.matches(p) &&
                 low !in genres && !low.startsWith("brasil ") && !low.startsWith("jazz ")
         }
         return useful to all.size
@@ -496,7 +498,7 @@ object Meta {
         val a = ps[0]
         val b = ps[1]
         // Padrão completo (com código, gênero, tom, BPM): Título - Artista.
-        if (total >= 4) return Guess(b, a)
+        if (total >= 4 || Album.inName(name) != null) return Guess(b, a)
         val fa = artistScore(a)
         val fb = artistScore(b)
         return when {

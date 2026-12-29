@@ -94,8 +94,18 @@ object PlanApply {
         var other = 0
         val ok = ArrayList<PlanMove>()
         val dest = HashSet<String>()
-        val leaving = p.moves.mapTo(HashSet()) { it.from.lowercase() }
-        for (m in p.moves) {
+        // Nome sem extensão → arquivos da pasta com esse nome (cada pasta é lida uma vez).
+        val dirs = HashMap<String, Map<String, List<String>>>()
+        fun real(path: String): List<String> {
+            val d = path.substringBeforeLast('/')
+            return dirs.getOrPut(d) { File(d).list().orEmpty().filter { !it.startsWith(".") }.groupBy { it.substringBeforeLast('.').lowercase() } }[
+                path.substringAfterLast('/').lowercase()].orEmpty().map { "$d/$it" }.filter { File(it).isFile }
+        }
+        val moves = p.moves.flatMap { m ->
+            if (!m.noExt) listOf(m) else real(m.from).map { PlanMove(it, m.to + "." + it.substringAfterLast('.')) }.ifEmpty { missing++; emptyList() }
+        }
+        val leaving = moves.mapTo(HashSet()) { it.from.lowercase() }
+        for (m in moves) {
             val low = m.to.lowercase()
             when {
                 !File(m.from).exists() -> missing++
@@ -105,7 +115,7 @@ object PlanApply {
                 else -> ok.add(m)
             }
         }
-        return Step.Ready(p, ok, missing, busy, other, p.sets.filter { File(it.dir).isDirectory }, p.out.filter { File(it).exists() })
+        return Step.Ready(p, ok, missing, busy, other, p.sets.filter { File(it.dir).isDirectory }, p.out.filter { File(it).exists() } + p.outNoExt.flatMap(::real))
     }
 
     // ---- planos já aplicados (para desfazer)

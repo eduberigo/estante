@@ -36,7 +36,7 @@ object Album {
     private val genreWords = setOf(
         "jazz", "pop", "rock", "ballad", "standard", "brasil", "bossa", "samba", "mpb", "choro", "gospel", "latin", "blues", "funk",
         "soul", "country", "forro", "sertanejo", "tango", "bolero", "valsa", "waltz", "classico", "erudito", "franca", "italia",
-        "broadway", "disney", "natal", "infantil", "folk", "havai", "bebop", "fusion", "rnb", "swing", "romantica", "filme", "musical", "antiga",
+        "broadway", "disney", "natal", "infantil", "folk", "havai", "bebop", "fusion", "rnb", "swing", "romantica", "filme", "musical", "antiga", "classical", "trilha", "folclore", "caribe", "alemanha", "portugal",
     )
 
     /** É gênero (e não álbum)? "jazz vocal", "brasil bossa", "pop"… */

@@ -388,6 +388,7 @@ pdf("out/pl/SETS PIANO SOLO/Gala/georgia.pdf", "georgia")
 pdf("out/pl/arquivos/transcricoes/Solar.pdf", "solar")
 pdf("out/pl/arquivos/x um.pdf", "xum"); pdf("out/pl/arquivos/ocupado.pdf", "oc1"); pdf("out/pl/jazz/ocupado.pdf", "oc2")
 pdf("out/pl/formularios/contrato.pdf", "contrato")
+pdf("out/pl/arquivos/So Danco. Samba.pdf", "sodanco"); pdf("out/pl/arquivos/boleto.pdf", "boleto")
 sh(f'rm -rf "{T}" /sdcard/Estante-Duplicadas')
 adb("push", "out/pl/.", T, timeout=200)
 antes = ls(T)
@@ -418,25 +419,28 @@ plano = "\n".join("\t".join(x) for x in (
     ("mover", "arquivos/ocupado.pdf", "jazz/ocupado.pdf"),
     ("mover", "nao existe.pdf", "jazz/nada.pdf"),
     ("mover", "a/heaven.pdf", "/storage/AAAA-BBBB/heaven.pdf"),
-    ("fora", "formularios"),
+    ("arquivo", "arquivos/So Danco. Samba", "brazucas/tom jobim/Só Danço Samba - Tom Jobim - 19100 - brasil bossa"),
+    ("arquivo", "arquivos/nao tem", "brazucas/nada"),
+    ("fora", "formularios"), ("fora-arquivo", "arquivos/boleto"),
 )) + "\n"
 open("out/plano.txt", "w", encoding="utf8").write(plano)
 adb("push", "out/plano.txt", "/sdcard/Download/plano.txt")
 sh(f'am start -n {PKG}/.MainActivity -a android.intent.action.VIEW -t text/plain -d "file:///sdcard/Download/plano.txt"'); time.sleep(6)
 t = texts(); shot("plano-resumo")
-check("abre o plano e mostra o resumo", "Teste de organização" in t and any(v.startswith("3 mudanças, em 3 pastas") for v in t), str(t[:12]))
-check("avisa o que fica de fora", any("1 já não estão" in v for v in t) and any("1 já têm outro arquivo" in v for v in t) and any("outro armazenamento" in v for v in t), str(t[:12]))
+check("abre o plano e mostra o resumo", "Teste de organização" in t and any(v.startswith("4 mudanças, em 4 pastas") for v in t), str(t[:12]))
+check("avisa o que fica de fora", any("2 já não estão" in v for v in t) and any("1 já têm outro arquivo" in v for v in t) and any("outro armazenamento" in v for v in t), str(t[:12]))
 check("nada mudou antes de aplicar", ls(T) == d1)
-tap("Aplicar 3 mudanças", exact=True, wait=6); t = texts(); shot("plano-pronto")
+tap("Aplicar 4 mudanças", exact=True, wait=6); t = texts(); shot("plano-pronto")
 d2 = ls(T)
-check("aplicou", any(v.startswith("3 arquivos ou pastas mudaram") for v in t), str(t[:6]))
-check("arquivo, pasta e maiúsculas no lugar", all(x in d2 for x in ("./jazz/ray charles/Georgia on My Mind - Ray Charles.pdf", "./metodos/Transcrições/Solar.pdf", "./arquivos/X Um.pdf", "./arquivos/ocupado.pdf", "./jazz/ocupado.pdf")) and len(d2) == len(d1), str(d2))
+check("aplicou", any(v.startswith("4 arquivos ou pastas mudaram") for v in t), str(t[:6]))
+check("arquivo, pasta e maiúsculas no lugar", all(x in d2 for x in ("./jazz/ray charles/Georgia on My Mind - Ray Charles.pdf", "./metodos/Transcrições/Solar.pdf", "./arquivos/X Um.pdf", "./brazucas/tom jobim/Só Danço Samba - Tom Jobim - 19100 - brasil bossa.pdf", "./arquivos/ocupado.pdf", "./jazz/ocupado.pdf")) and len(d2) == len(d1), str(d2))
 check("pasta vazia sumiu", "Gala" not in sh(f'ls "{T}/SETS PIANO SOLO" 2>&1'))
 raw = sh(f"cat {FILES}/setlists.json")
 s = json.loads(raw); s = s if isinstance(s, list) else s.get("setlists", [])
 g = [x for x in s if x.get("name") == "Trio Gala"]
 check("setlist da pasta aponta para o lugar novo", len(g) == 1 and g[0]["items"][0]["path"].endswith("Georgia on My Mind - Ray Charles.pdf"), str(g)[:300])
 check("setlist que usava 'x um' acompanha", any(i["path"].endswith("/X Um.pdf") for x in s if x["name"] == "Usa" for i in x["items"]))
+check("boleto (sem extensão) fora do app", "boleto.pdf" in sh(f"cat {FILES}/fora-do-app.txt"))
 check("formulários fora do app, no aparelho", "formularios" in sh(f"cat {FILES}/fora-do-app.txt") and "./formularios/contrato.pdf" in d2)
 tap("OK", exact=True, wait=2)
 check("desfazer", tap("Desfazer", exact=True, wait=2)); tap("Desfazer plano", exact=True, wait=5); shot("plano-desfeito")
@@ -445,7 +449,7 @@ check("voltou para o app", "formularios" not in sh(f"cat {FILES}/fora-do-app.txt
 # --- álbum / songbook
 for d, n in (("jazz", "Autumn Leaves - Joseph Kosma - NRBK2 - jazz - Gm - 120"), ("jazz", "Autumn Leaves - Joseph Kosma - RBK1 - jazz vocal -  -"),
              ("19,100 Scanned songs/A to Z songs/A SONGS", "Autumn Leaves"), ("jazz", "Blue Bossa - Joe Henderson - NRBK2 - latin - Cm - 140"),
-             ("jazz", "Moanin - Art Blakey - Meu Fichario - jazz - Fm - 130")):
+             ("antigas", "Alimony - 19100 - antiga"), ("jazz", "Moanin - Art Blakey - Meu Fichario - jazz - Fm - 130")):
     pdf(f"out/al/{d}/{n}.pdf", n)
 adb("push", "out/al/.", T, timeout=100)
 sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{T}" --es buscar "autumn leaves"'); time.sleep(12)
@@ -476,6 +480,10 @@ check("detalhes vêm preenchidos", all(any(x == v for v in t) for x in ("Blue Bo
 tap("latin", exact=True, wait=1); sh("input keyevent KEYCODE_MOVE_END"); sh("input text x"); time.sleep(1); hide_ime()
 tap("Gravar", exact=True, wait=4)
 check("grava no nome do arquivo", "./jazz/Blue Bossa - Joe Henderson - New Real Book 2 - latinx - Cm - 140.pdf" in ls(T), str([x for x in ls(T) if "Bossa" in x]))
+t = busca("alimony")
+sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(7)
+tap("Artistas", exact=True, wait=4); t = texts(); shot("album-artistas")
+check("'antiga' e 'Joseph Kosma': só o segundo é artista", "Joseph Kosma" in t and not any(v.lower() in ("antiga", "alimony", "19100") for v in t), str(t[:30]))
 crash = adb("logcat", "-d", "-b", "crash")
 check("sem travamento", "com.eduberigo" not in crash, crash[:400])
 sh(f'rm -rf "{T}" /sdcard/Estante-Duplicadas /sdcard/Download/plano.txt')

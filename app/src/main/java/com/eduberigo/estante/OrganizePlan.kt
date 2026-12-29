@@ -1,7 +1,7 @@
 package com.eduberigo.estante
 
 /** Uma mudança: o arquivo ou a pasta [from] passa a ser [to]. */
-data class PlanMove(val from: String, val to: String)
+data class PlanMove(val from: String, val to: String, val noExt: Boolean = false)
 
 /** Setlist feito com as músicas de uma pasta, antes de mexer nela. */
 data class PlanSet(val name: String, val dir: String, val folder: String)
@@ -13,8 +13,9 @@ data class PlanSet(val name: String, val dir: String, val folder: String)
  *   setlist  nome  pasta  pasta-de-setlists
  *   mover    de    para
  *   fora     caminho          → sai do app, continua no aparelho
+ *   arquivo / fora-arquivo    → o mesmo, com o nome do arquivo sem a extensão (o app acha qual é)
  */
-class OrganizePlan(val name: String, val sets: List<PlanSet>, val moves: List<PlanMove>, val out: List<String>, val bad: Int) {
+class OrganizePlan(val name: String, val sets: List<PlanSet>, val moves: List<PlanMove>, val out: List<String>, val outNoExt: List<String>, val bad: Int) {
     companion object {
         const val HEAD = "ESTANTE-PLANO"
 
@@ -27,6 +28,7 @@ class OrganizePlan(val name: String, val sets: List<PlanSet>, val moves: List<Pl
             val sets = ArrayList<PlanSet>()
             val moves = ArrayList<PlanMove>()
             val out = ArrayList<String>()
+            val outNoExt = ArrayList<String>()
             // Caminho completo e sem ".." (nada de sair do armazenamento).
             fun path(s: String): String? {
                 val p = (if (s.startsWith("/")) s else "$root/$s").trimEnd('/')
@@ -39,12 +41,13 @@ class OrganizePlan(val name: String, val sets: List<PlanSet>, val moves: List<Pl
                 when (f[0]) {
                     HEAD -> name = f.getOrNull(2)?.trim().orEmpty().ifEmpty { name }
                     "raiz" -> root = f.getOrNull(1).orEmpty().trimEnd('/')
-                    "mover" -> {
+                    "mover", "arquivo" -> {
                         val a = f.getOrNull(1)?.let(::path)
                         val b = f.getOrNull(2)?.let(::path)
-                        if (a == null || b == null || b.startsWith("$a/")) bad++ else if (a != b) moves.add(PlanMove(a, b))
+                        if (a == null || b == null || b.startsWith("$a/")) bad++ else if (a != b) moves.add(PlanMove(a, b, f[0] == "arquivo"))
                     }
                     "fora" -> f.getOrNull(1)?.let(::path)?.let { out.add(it) } ?: bad++
+                    "fora-arquivo" -> f.getOrNull(1)?.let(::path)?.let { outNoExt.add(it) } ?: bad++
                     "setlist" -> {
                         val d = f.getOrNull(2)?.let(::path)
                         if (d == null || f[1].isBlank()) bad++ else sets.add(PlanSet(f[1].trim(), d, f.getOrNull(3)?.trim().orEmpty()))
@@ -52,7 +55,7 @@ class OrganizePlan(val name: String, val sets: List<PlanSet>, val moves: List<Pl
                     else -> bad++
                 }
             }
-            return OrganizePlan(name, sets, moves, out, bad)
+            return OrganizePlan(name, sets, moves, out, outNoExt, bad)
         }
 
         /** Raiz do armazenamento: mover só troca de pasta, nunca copia de um armazenamento para outro. */
