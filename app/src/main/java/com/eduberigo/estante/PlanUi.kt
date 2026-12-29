@@ -306,7 +306,7 @@ private fun ReadyView(st: PlanApply.Step.Ready, modifier: Modifier, onApply: () 
             Text(st.plan.name, style = MaterialTheme.typography.titleMedium)
             Text("${st.ok.size} mudanças, em ${groups.size} pastas de destino. Toque numa pasta para ver os arquivos.")
             val notes = listOfNotNull(
-                (st.sets.size + st.songs.distinctBy { it.first.folder to it.first.list }.size).let { if (it > 0) "$it setlists novos" else null },
+                (st.sets.size + st.songs.distinctBy { it.first.folder to it.first.list }.size).let { if (it > 1) "$it setlists novos" else if (it == 1) "1 setlist novo" else null },
                 if (st.out.isNotEmpty()) "${st.out.size} itens saem do app (continuam no aparelho)" else null,
                 if (st.missing > 0) "${st.missing} já não estão no lugar: ficam de fora" else null,
                 if (st.busy > 0) "${st.busy} já têm outro arquivo com o mesmo nome no destino: ficam onde estão" else null,

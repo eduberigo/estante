@@ -44,7 +44,7 @@ save("out/le/jazz/Nome Errado.pdf", page("Blue Bossa"), page(None, foot="2"))
 save("out/le/jazz/Torta.pdf", page("Solar", ang=1.3))
 save("out/le/cantoras/Trem Bala.pdf", chords("Trem Bala"))
 save("out/le/cantoras/foto.jpg", page("Misty"))
-save("out/le/a/Perfect - Cópia.pdf", page("Perfect")); save("out/le/a/Solo 01.jpg", page("Solo"))
+save("out/le/a/Cópia de Perfect.pdf", page("Perfect")); save("out/le/a/Solo 01.jpg", page("Solo"))
 os.makedirs("out/le/x", exist_ok=True); open("out/le/x/estragado.pdf", "wb").write(b"%PDF-1.4 nada")
 sh(f'rm -rf "{T}"'); adb("push", "out/le/.", T, timeout=200)
 antes = ls(T)
@@ -79,12 +79,12 @@ sh("input keyevent 4"); time.sleep(1)
 plano = "\n".join("\t".join(x) for x in (
     ("ESTANTE-PLANO", "1", "Casamento geral"), ("raiz", T),
     ("musica", "Casamento", "Casamentos", "jazz/Nome Errado"), ("musica", "Casamento", "Casamentos", "cantoras/Trem Bala"), ("musica", "Casamento", "Casamentos", "nao/existe"),
-    ("arquivo", "jazz/Nome Errado", "jazz/Blue Bossa"), ("arquivo", "a/Perfect cópia", "pop rock/Perfect"),
+    ("arquivo", "jazz/Nome Errado", "jazz/Blue Bossa"), ("arquivo", "a/Perfect cópia de", "pop rock/Perfect"),
 )) + "\n"
 open("out/plano.txt", "w", encoding="utf8").write(plano); adb("push", "out/plano.txt", "/sdcard/Download/plano.txt")
 sh(f'am start -n {PKG}/.MainActivity -a android.intent.action.VIEW -t text/plain -d "file:///sdcard/Download/plano.txt"'); time.sleep(6)
 t = texts(); shot("leitura-plano")
-check("resumo com 2 mudanças e 1 setlist", any(v.startswith("2 mudanças") for v in t) and any(v.startswith("1 setlists novos") for v in t), str(t[:10]))
+check("resumo com 2 mudanças e 1 setlist", any(v.startswith("2 mudanças") for v in t) and any(v.startswith("1 setlist novo") for v in t), str(t[:10]))
 tap("Aplicar 2 mudanças", exact=True, wait=6); t = texts()
 d = ls(T); check("renomeou, também o nome simplificado", "./jazz/Blue Bossa.pdf" in d and "./pop rock/Perfect.pdf" in d, str(d))
 s = json.loads(sh(f"cat {FILES}/setlists.json")); s = s if isinstance(s, list) else s.get("setlists", [])
