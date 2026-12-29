@@ -146,6 +146,7 @@ fun ReaderScreen(
     onAutoCrop: (Boolean) -> Unit,
     onClose: () -> Unit,
     onSearch: () -> Unit,
+    onOpenSetlist: (String) -> Unit,
 ) {
     val ctx = LocalContext.current
     val activity = ctx as MainActivity
@@ -240,6 +241,12 @@ fun ReaderScreen(
     var showBars by remember { mutableStateOf(false) }
     var savePdf by remember { mutableStateOf(false) }
     val imageFiles = doc.pageFiles
+    // Em quais setlists esta partitura está. Páginas em imagem: vale qualquer página ou a pasta delas.
+    var setsOpen by remember { mutableStateOf(false) }
+    val inSets = remember(lib.setlists, imageFiles) {
+        val paths = HashSet<String>().apply { add(file.absolutePath); imageFiles?.let { l -> l.mapTo(this) { it.absolutePath }; file.parent?.let(::add) } }
+        lib.setlists.filter { s -> s.items.any { it.path in paths } }.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
+    }
 
     // ---------- anotações ----------
     /** Para cada página do leitor: em que arquivo e em que página desse arquivo ficam as anotações. */
@@ -563,6 +570,7 @@ fun ReaderScreen(
                 ) {
                     BarButton("✎ Anotar", true) { tool = Tool.PEN; showBars = false }
                     BarButton("🔎 Buscar no texto", true) { find.asking = true }
+                    BarButton("☰ Setlists (${inSets.size})", true) { setsOpen = true }
                     BarButton("⚓ Âncoras${if (anchors.isNotEmpty()) " (${anchors.size})" else ""}", true) { anchorList = true }
                     BarButton("◐ Imagem", true) { imagePanel = true; showBars = false }
                     BarButton("✂ Recortar", true) { cropEdit = true; showBars = false }
@@ -604,6 +612,8 @@ fun ReaderScreen(
                 }
             }
         }
+
+        if (setsOpen) InSetsDialog(file.nameWithoutExtension, inSets, onOpenSetlist) { setsOpen = false }
 
         val t = tool
         if (t != null) {

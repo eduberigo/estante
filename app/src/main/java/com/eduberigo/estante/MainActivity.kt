@@ -490,6 +490,11 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
                         onAutoCrop = { explorer.updateAutoCrop(it) },
                         onClose = { reading = null },
                         onSearch = { reading = null; explorer.newSearch() },
+                        onOpenSetlist = { id ->
+                            reading = null
+                            if (explorer.searching) explorer.closeSearch()
+                            explorer.openSet(id)
+                        },
                     )
                 }
             }

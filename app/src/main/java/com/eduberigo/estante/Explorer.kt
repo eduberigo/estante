@@ -926,6 +926,17 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         state.selected = Fs.entry(f)
     }
 
+    // Em quais setlists cada partitura está (na busca e na pré-visualização).
+    var setsOf by remember { mutableStateOf<String?>(null) }
+    val setsByPath = remember(lib.setlists) { InSets.map(lib.setlists) }
+    val inSets = remember(setsByPath) { InSets(setsByPath, rows = false) { setsOf = it } }
+    setsOf?.let { p ->
+        InSetsDialog(File(p).nameWithoutExtension, setsByPath[p].orEmpty(), onOpen = { id ->
+            if (state.searching) { state.rememberSearch(state.query); state.closeSearch() }
+            state.openSet(id)
+        }) { setsOf = null }
+    }
+
     val playedCounts = remember(lib.history, Played.active, Played.periods, Played.resetAt, Played.cruiseStart(), state.reloadTick) {
         Played.counts(lib.history)
     }
@@ -935,6 +946,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         LocalSelection provides state.selection.takeIf { it.isNotEmpty() },
         LocalPlayed provides playedCounts,
         LocalPlayedToday provides playedToday,
+        LocalInSets provides inSets,
     ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val bigScreen = maxWidth >= 600.dp
@@ -2344,7 +2356,8 @@ private fun ResultsList(state: ExplorerState, lib: Library, onClick: (Entry) -> 
         SearchIndex.setlists(lib.setlists, state.query + " " + state.query2, state.searchWhole)
     }.takeIf { state.replacing == null && state.selection.isEmpty() }.orEmpty()
     var allSets by remember(state.query) { mutableStateOf(false) }
-    EntryRows(
+    val inSets = LocalInSets.current?.let { InSets(it.map, rows = true, it.show) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalInSets provides inSets) { EntryRows(
         state = state,
         list = list,
         top = if (sets.isEmpty()) null else ({
@@ -2381,14 +2394,14 @@ private fun ResultsList(state: ExplorerState, lib: Library, onClick: (Entry) -> 
                 e.path !in shown && (tokens2.isEmpty() || Fs.norm(state.shortFolder(e.file) + " " + e.name + " " + state.textHits[e.path]?.line.orEmpty()).let { k -> tokens2.all { k.contains(it) } })
             }
         },
-    )
+    ) }
 }
 
 private const val SetsShown = 5
 
 /** Um setlist no resultado da busca: nome, quantas músicas e em que pasta está. */
 @Composable
-private fun SetlistResult(sl: Setlist, tokens: List<String>, onClick: () -> Unit) {
+internal fun SetlistResult(sl: Setlist, tokens: List<String>, onClick: () -> Unit) {
     val bg = MaterialTheme.colorScheme.tertiaryContainer
     val fg = MaterialTheme.colorScheme.onTertiaryContainer
     Row(
@@ -2593,6 +2606,7 @@ internal fun GridItem(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+        if (LocalInSets.current?.rows == true) InSetsLine(e.path)
     }
 }
 
@@ -2663,6 +2677,7 @@ internal fun ListItemRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (LocalInSets.current?.rows == true) InSetsLine(e.path)
         }
         // Coluna de classificação: toque numa estrela para dar a nota (tocar na mesma nota apaga).
         // Durante a seleção múltipla as estrelas só aparecem (o toque marca/desmarca o item).
@@ -2986,6 +3001,7 @@ fun PreviewPane(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    InSetsLine(entry.path)
                 }
             }
             val actions: @Composable () -> Unit = {

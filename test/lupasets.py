@@ -19,7 +19,7 @@ def st(i, n, f, *p):
 
 def busca(q, wait=5):
     """Sempre do zero: abre pela lupa do Início e digita."""
-    sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --es buscar "{q}"'); time.sleep(8 + wait - 5)
+    sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --es buscar "{q}"'); time.sleep(8 + wait - 5); hide_ime()
     return texts()
 
 
@@ -46,17 +46,34 @@ check("começo da palavra; muitos ficam recolhidos", "Setlists (9)" in t and "�
 tap("▸ Mais 4 setlists", exact=True); t = texts(); check("mostrar todos", "Dia 9 - Set 9" in t, str(t))
 t = busca("cruzeiro dia 3"); check("pasta + nome", "Setlists (1)" in t and "Dia 3 - Set 3" in t, str(t))
 
-# Lupa do leitor
-sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(8); scroll_top()
-tap("Perfect e outras", exact=True, wait=3)
-r = dump(); n = next((x for x in r.iter("node") if "Ed Sheeran" in (x.get("text") or "") or (x.get("text") or "") == "Perfect"), None)
-if n is not None:
-    x, y = center(n); sh(f"input tap {x} {y}"); time.sleep(4)
-r = dump()
-if node(r, "Buscar outra música") is None:
-    w, h = map(int, re.findall(r"\d+", sh("wm size").split(":")[-1])[:2]); sh(f"input tap {w // 2} {h // 2}"); time.sleep(2)
+# Em quais setlists a partitura está: na busca, na pré-visualização e no leitor
+nomes = ["Coração"] + [f"Dia {i} - Set {i}" for i in range(1, 10)] + ["Perfect e outras"]
+t = busca("sheeran"); snap("lupa-em")
+linha = next((v for v in t if v.startswith("Em 11 setlists: ")), "")
+check("na busca: em quais setlists", linha == "Em 11 setlists: " + ", ".join(nomes), str(t))
+tap("Em 11 setlists: ", wait=2.5); t = texts(); snap("lupa-em-lista")
+check("tocar mostra a lista", "Em 11 setlists" in t and "Coração" in t and "2 músicas • Arquivos › Cantoras" in t, str(t))
+tap("Coração", exact=True, wait=3); t = texts()
+check("e abre o escolhido", "▶ Tocar" in t and "Coração" in t and "Em 11 setlists" not in t, str(t[:20]))
+check("fora da busca a lista não fica carregada", not any(v.startswith("Em 11 setlists: ") for v in t), str(t))
+
+busca("perfect e outras"); tap("Perfect e outras", exact=True, wait=3); tap("▶ Tocar", wait=5)
+
+
+def barras():
+    if node(dump(), "Âncoras") is None:
+        sh(f"input tap {W // 2} {H // 2}"); time.sleep(2)
+
+
+barras(); t = texts(); snap("lupa-leitor")
+check("leitor: botão com a quantidade", "☰ Setlists (11)" in t, str(t))
+tap("☰ Setlists (11)", exact=True, wait=2.5); t = texts(); snap("lupa-leitor-lista")
+check("leitor: lista", "Em 11 setlists" in t and "Dia 1 - Set 1" in t, str(t))
+tap("Fechar", exact=True, wait=2); barras()
 ok = tap("Buscar outra música", wait=3); type_text("coracao"); time.sleep(3); t = texts(); snap("lupa-3")
-check("lupa do leitor também acha", ok and "Setlists (1)" in t and "Coração" in t, str(t))
-tap("Coração", exact=True, wait=3); t = texts(); check("e abre", "Setlists (1)" not in t and "Coração" in t, str(t[:20]))
+check("lupa do leitor também acha setlists", ok and "Setlists (1)" in t and "Coração" in t, str(t))
+tap("Coração", exact=True, wait=3); t = texts(); check("e abre", "▶ Tocar" in t and "Coração" in t, str(t[:20]))
+tap("▶ Tocar", wait=5); barras(); tap("☰ Setlists (", wait=2.5); tap("Dia 3 - Set 3", exact=True, wait=3); t = texts()
+check("do leitor para outro setlist", "Dia 3 - Set 3" in t and "▶ Tocar" in t, str(t[:20]))
 crash = adb("logcat", "-d", "-b", "crash"); check("sem travamento", "com.eduberigo" not in crash, crash[:500])
 print("==== FIM LUPA SETLISTS")
