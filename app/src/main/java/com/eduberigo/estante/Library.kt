@@ -40,11 +40,20 @@ class Library(ctx: Context) {
         Order.init(ctx)
     }
 
-    /** Pastas de setlists na ordem escolhida (mesmo modo dos setlists). */
-    fun sortedFolders(): List<String> = Order.sort(
-        Order.SET_FOLDERS, folders(), { it }, { it }, Order.mode(Order.SETS),
-        used = { f -> setlists.filter { it.folder == f }.maxOfOrNull { Order.usedAt(Order.SETS, it.id) } ?: 0L },
+    /** Pastas que estão logo dentro de [parent] (null = as de fora), na ordem escolhida (mesmo modo dos setlists). */
+    fun sortedFoldersIn(parent: String?): List<String> = Order.sort(
+        Order.SET_FOLDERS, folders().filter { SetFolder.parent(it) == parent }, { it }, { SetFolder.leaf(it) }, Order.mode(Order.SETS),
+        used = { f -> setlists.filter { SetFolder.inside(it.folder, f) }.maxOfOrNull { Order.usedAt(Order.SETS, it.id) } ?: 0L },
     )
+
+    /** Todas as pastas, cada uma seguida das que estão dentro dela. */
+    fun sortedFolders(): List<String> {
+        fun walk(p: String?): List<String> = sortedFoldersIn(p).flatMap { listOf(it) + walk(it) }
+        return walk(null)
+    }
+
+    /** Quantos setlists há numa pasta, contando as pastas de dentro. */
+    fun countIn(folder: String, except: String? = null): Int = setlists.count { it.id != except && SetFolder.inside(it.folder, folder) }
 
     /** Setlists de uma pasta (null = sem pasta), na ordem escolhida. */
     fun sortedIn(folder: String?): List<Setlist> =
@@ -57,35 +66,59 @@ class Library(ctx: Context) {
     var setFolders by mutableStateOf(loadFolders())
         private set
 
-    /** Pastas existentes: as criadas + as que algum setlist usa (ex.: vindas de um backup). */
-    fun folders(): List<String> = (setFolders + setlists.mapNotNull { it.folder }).distinct()
+    /** Pastas existentes: as criadas + as que algum setlist usa (ex.: vindas de um backup) + as de fora de cada uma. */
+    fun folders(): List<String> = (setFolders + setlists.mapNotNull { it.folder }).distinct().flatMap { SetFolder.chain(it) }.distinct()
 
+    /** Cria a pasta (e as de fora dela, se faltarem). Se já existe com outra caixa, usa a que existe. */
     fun createFolder(name: String): String? {
-        val n = name.trim()
-        if (n.isEmpty()) return null
-        if (folders().none { it.equals(n, ignoreCase = true) }) {
-            setFolders = setFolders + n
-            saveFolders()
+        var at: String? = null
+        for (p in SetFolder.parts(name)) {
+            val want = SetFolder.join(at, p)
+            at = folders().firstOrNull { it.equals(want, ignoreCase = true) } ?: want.also { setFolders = setFolders + it }
         }
-        return folders().first { it.equals(n, ignoreCase = true) }
+        if (at != null) saveFolders()
+        return at
     }
 
-    fun renameFolder(old: String, new: String) {
-        val n = new.trim()
-        if (n.isEmpty() || n == old) return
-        setFolders = (setFolders.map { if (it == old) n else it } + if (old !in setFolders) listOf(n) else emptyList()).distinct()
-        saveFolders()
-        Order.rename(Order.SET_FOLDERS, old, n)
-        setlists = setlists.map { if (it.folder == old) it.copy(folder = n) else it }
-        saveSetlists()
+    /** Pasta com esse caminho ou, se não houver, a única que tem esse nome dentro de outra (planos feitos antes de ela mudar de lugar). */
+    fun findFolder(name: String): String =
+        if (name.isEmpty() || folders().any { it == name }) name
+        else folders().filter { it.endsWith(SetFolder.SEP + name) }.singleOrNull() ?: name
+
+    private fun taken(path: String, except: String) = folders().any { it != except && it.equals(path, ignoreCase = true) }
+
+    /** Troca o nome (só da última pasta do caminho). Devolve o que mudou, ou null se já existe outra com esse nome ali. */
+    fun renameFolder(old: String, new: String): Map<String, String>? {
+        val n = SetFolder.clean(new)
+        if (n.isEmpty()) return emptyMap()
+        return relocate(old, SetFolder.join(SetFolder.parent(old), n))
     }
 
-    /** Apaga só a pasta: os setlists dela continuam, sem pasta. */
-    fun deleteFolder(name: String) {
-        setFolders = setFolders - name
+    /** Põe a pasta, com tudo o que há nela, dentro de [into] (null = fora das pastas). Null se não dá. */
+    fun moveFolder(folder: String, into: String?): Map<String, String>? =
+        if (SetFolder.inside(into, folder)) null else relocate(folder, SetFolder.join(into, SetFolder.leaf(folder)))
+
+    private fun relocate(from: String, to: String): Map<String, String>? {
+        if (from == to) return emptyMap()
+        if (taken(to, from)) return null
+        return SetFolder.moved(folders(), from, to).also { remap(it, null) }
+    }
+
+    /** Apaga só a pasta: os setlists e as pastas de dentro continuam, um nível acima. */
+    fun deleteFolder(name: String): Map<String, String> = SetFolder.lifted(folders(), name).also { remap(it, name) }
+
+    private fun remap(map: Map<String, String>, gone: String?) {
+        setFolders = (setFolders.filter { it != gone }.map { map[it] ?: it } + map.values).distinct()
         saveFolders()
-        if (setlists.any { it.folder == name }) {
-            setlists = setlists.map { if (it.folder == name) it.copy(folder = null) else it }
+        map.forEach { (a, b) -> Order.rename(Order.SET_FOLDERS, a, b) }
+        if (setlists.any { it.folder != null && (it.folder == gone || it.folder in map) }) {
+            setlists = setlists.map { s ->
+                when {
+                    s.folder == null -> s
+                    s.folder == gone -> s.copy(folder = SetFolder.parent(s.folder))
+                    else -> map[s.folder]?.let { s.copy(folder = it) } ?: s
+                }
+            }
             saveSetlists()
         }
     }
@@ -308,7 +341,7 @@ class Library(ctx: Context) {
     }
 
     /** Pastas de setlists que ficaram vazias (só entre [names]) somem. */
-    fun dropEmpty(names: Collection<String>) = names.filter { n -> n.isNotEmpty() && setlists.none { it.folder == n } }.forEach { deleteFolder(it) }
+    fun dropEmpty(names: Collection<String>) = names.filter { n -> n.isNotEmpty() && countIn(n) == 0 && folders().none { it != n && SetFolder.inside(it, n) } }.forEach { deleteFolder(it) }
 
     fun toJson(l: List<Setlist>): String {
             val arr = JSONArray()

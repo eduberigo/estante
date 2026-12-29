@@ -155,15 +155,19 @@ fun ArrangeSetlistsDialog(lib: Library, onDismiss: () -> Unit) {
     val groups = remember {
         val folders = lib.sortedFolders()
         buildList {
-            if (folders.isNotEmpty()) add(ArrangeGroup("Pastas", folders.map { it to it }))
+            // As pastas se arrumam entre as que estão no mesmo lugar: as de fora e as de dentro de cada uma.
+            (listOf<String?>(null) + folders).forEach { p ->
+                val l = lib.sortedFoldersIn(p)
+                if (l.isNotEmpty()) add(ArrangeGroup(if (p == null) "Pastas" else "Pastas dentro de $p", l.map { it to SetFolder.leaf(it) }))
+            }
             folders.forEach { f -> add(ArrangeGroup("Na pasta $f", lib.sortedIn(f).map { it.id to it.name })) }
             add(ArrangeGroup(if (folders.isEmpty()) null else "Sem pasta", lib.sortedIn(null).map { it.id to it.name }))
         }
     }
+    val folderGroups = remember { val fs = lib.folders(); (listOf<String?>(null) + fs).count { p -> fs.any { SetFolder.parent(it) == p } } }
     ArrangeDialog("Ordem livre dos setlists", groups, onDone = { gs ->
-        val hasFolders = gs.first().title == "Pastas"
-        if (hasFolders) Order.setFree(Order.SET_FOLDERS, gs.first().items.map { it.first })
-        Order.setFree(Order.SETS, gs.drop(if (hasFolders) 1 else 0).flatMap { g -> g.items.map { it.first } })
+        if (folderGroups > 0) Order.setFree(Order.SET_FOLDERS, gs.take(folderGroups).flatMap { g -> g.items.map { it.first } })
+        Order.setFree(Order.SETS, gs.drop(folderGroups).flatMap { g -> g.items.map { it.first } })
         Order.setMode(Order.SETS, SortMode.FREE)
     }, onDismiss = onDismiss)
 }

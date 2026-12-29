@@ -92,14 +92,15 @@ object PlanApply {
         val made = ArrayList<Pair<Setlist, List<Setlist>>>()
         var missing = 0
         for (e in p.setEdits) {
-            val src = e.from.flatMap { (folder, name) ->
+            val src = e.from.flatMap { (where, name) ->
+                val folder = lib.findFolder(where)
                 lib.setlists.filter { (it.folder ?: "") == folder && it.id !in used && PlanSetEdit.same(it.name, name) }
                     .sortedBy { it.name.length }.also { l -> if (l.isEmpty()) missing++; l.forEach { used.add(it.id) } }
             }
             if (src.isEmpty()) continue
             if (e.into == null) { gone.addAll(src); continue }
             val seen = HashSet<String>()
-            made.add(Setlist(java.util.UUID.randomUUID().toString(), e.into, src.flatMap { it.items }.filter { seen.add(it.path) }, e.toFolder.ifEmpty { null }) to src)
+            made.add(Setlist(java.util.UUID.randomUUID().toString(), e.into, src.flatMap { it.items }.filter { seen.add(it.path) }, lib.findFolder(e.toFolder).ifEmpty { null }) to src)
         }
         return SetEdits(gone, made, missing)
     }
@@ -168,11 +169,11 @@ object PlanApply {
             try {
                 // Primeiro os setlists, com as pastas como estão; depois os caminhos deles acompanham as mudanças.
                 val lists = withContext(Dispatchers.IO) { r.sets.map { s -> s to Fs.list(File(s.dir)).filter { it.kind != Kind.DIR }.map { SetItem(it.path) } } }
-                for ((folder, l) in lists.filter { it.second.isNotEmpty() }.groupBy { it.first.folder }) {
+                for ((folder, l) in lists.filter { it.second.isNotEmpty() }.groupBy { lib.findFolder(it.first.folder) }) {
                     val new = l.filter { (s, _) -> lib.setlists.none { it.name == s.name && (it.folder ?: "") == folder } }
                     if (new.isNotEmpty()) sets += lib.importLists(new.map { (s, i) -> s.name to i }, folder.ifEmpty { null })
                 }
-                for ((folder, l) in r.songs.groupBy { it.first.folder }) {
+                for ((folder, l) in r.songs.groupBy { lib.findFolder(it.first.folder) }) {
                     val new = l.groupBy({ it.first.list }, { SetItem(it.second) }).filter { (n, _) -> lib.setlists.none { it.name == n && (it.folder ?: "") == folder } }
                     if (new.isNotEmpty()) sets += lib.importLists(new.toList(), folder.ifEmpty { null })
                 }

@@ -198,7 +198,7 @@ internal fun HomeContent(
     }
     fun LazyGridScope.iconTile(
         key: String, icon: Int, title: String, detail: String?,
-        onLongTap: (() -> Unit)? = null, checked: Boolean? = null, onTap: () -> Unit,
+        onLongTap: (() -> Unit)? = null, checked: Boolean? = null, indent: Int = 0, onTap: () -> Unit,
     ) {
         item(key = key) {
             if (view == 0) {
@@ -207,10 +207,12 @@ internal fun HomeContent(
                     subtitle = detail, dim = false, onClick = onTap, onLong = onLongTap ?: onTap, icon = icon, checked = checked,
                 )
             } else {
-                HomeRow(
-                    icon = icon, title = title, detail = detail, dim = false, selected = checked == true,
-                    onClick = onTap, onLong = onLongTap ?: onTap, checked = checked,
-                )
+                Box(Modifier.padding(start = (indent * 18).dp)) {
+                    HomeRow(
+                        icon = icon, title = title, detail = detail, dim = false, selected = checked == true,
+                        onClick = onTap, onLong = onLongTap ?: onTap, checked = checked,
+                    )
+                }
             }
         }
     }
@@ -250,19 +252,20 @@ internal fun HomeContent(
                         full("h-sets-repair") { RepairNotice { state.repairOpen = true } }
                     }
                     if (collapsed) continue
-                    val folders = lib.sortedFolders()
+                    val folders = lib.sortedFoldersIn(null)
                     if (lib.setlists.isEmpty() && folders.isEmpty()) {
-                        full("e-sets") { HintText("Nenhum setlist ainda. Toque em \"+ Novo\". Para organizar, crie pastas em \"+ Pasta\".") }
+                        full("e-sets") { HintText("Nenhum setlist ainda. Toque em \"+ Novo\". Para organizar, crie pastas em \"+ Pasta\" (uma pasta pode ficar dentro de outra).") }
                     }
                     // Setlists funcionam como arquivos: segurar o dedo começa a seleção (caixinhas);
                     // com a seleção ativa, tocar marca/desmarca. Ações na barra de cima.
                     val selecting = state.setSel.isNotEmpty()
-                    fun setTile(sl: Setlist) {
+                    fun setTile(sl: Setlist, indent: Int = 0) {
                         iconTile(
                             "s:" + sl.id, R.drawable.ic_setlist, sl.name,
                             "${sl.items.size} ${if (sl.items.size == 1) "música" else "músicas"}",
                             onLongTap = { state.setSel = state.setSel + sl.id },
                             checked = if (selecting) sl.id in state.setSel else null,
+                            indent = indent,
                         ) {
                             if (selecting) {
                                 state.setSel = if (sl.id in state.setSel) state.setSel - sl.id else state.setSel + sl.id
@@ -271,29 +274,35 @@ internal fun HomeContent(
                             }
                         }
                     }
-                    // Pastas de setlists: cada uma recolhe/abre; segurar (ou ⋮) para renomear/apagar.
-                    folders.forEach { f ->
+                    fun smallLabel(key: String, text: String, start: Int) = full(key) {
+                        Text(
+                            text,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = start.dp, top = 8.dp, bottom = 2.dp),
+                        )
+                    }
+                    // Pastas de setlists: cada uma recolhe/abre, com as pastas de dentro primeiro;
+                    // segurar (ou ⋮) para criar outra dentro, mover, renomear ou apagar.
+                    fun folderBlock(f: String, depth: Int) {
                         val inside = lib.sortedIn(f)
+                        val subs = lib.sortedFoldersIn(f)
                         val key = "sf:$f"
                         val fc = key in state.homeCollapsed
                         full("hf:$f") {
-                            SetlistFolderRow(f, inside.size, fc, onToggle = { state.toggleCollapsed(key) }, onMenu = { folderMenu = f })
+                            SetlistFolderRow(SetFolder.leaf(f), lib.countIn(f), fc, depth, onToggle = { state.toggleCollapsed(key) }, onMenu = { folderMenu = f })
                         }
                         if (!fc) {
-                            if (inside.isEmpty()) full("ef:$f") { HintText("Pasta vazia. Segure o dedo num setlist e toque em \"Pasta\" para pôr aqui.") }
-                            inside.forEach { setTile(it) }
+                            subs.forEach { folderBlock(it, depth + 1) }
+                            if (inside.isEmpty() && subs.isEmpty()) full("ef:$f") { HintText("Pasta vazia. Segure o dedo num setlist e toque em \"Pasta\" para pôr aqui.") }
+                            if (inside.isNotEmpty() && subs.isNotEmpty()) smallLabel("hs:$f", "Soltos em \"${SetFolder.leaf(f)}\"", 32 + depth * 18)
+                            inside.forEach { setTile(it, depth) }
                         }
                     }
+                    folders.forEach { folderBlock(it, 0) }
                     val loose = lib.sortedIn(null)
                     if (folders.isNotEmpty() && loose.isNotEmpty()) {
-                        full("hf-none") {
-                            Text(
-                                "Sem pasta",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 2.dp),
-                            )
-                        }
+                        smallLabel("hf-none", "Sem pasta", 14)
                     }
                     loose.forEach { setTile(it) }
                 }
@@ -415,7 +424,7 @@ internal fun HomeContent(
             newFolder = false
         }
     }
-    folderMenu?.let { f -> SetlistFolderMenu(lib, f) { folderMenu = null } }
+    folderMenu?.let { f -> SetlistFolderMenu(state, lib, f) { folderMenu = null } }
     sortOpen?.let { list ->
         SortDialog(
             if (list == Order.SETS) "setlists" else "pastas do Início", list,
@@ -433,11 +442,11 @@ internal fun HomeContent(
 /** Cabeçalho de uma pasta de setlists no Início. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SetlistFolderRow(name: String, count: Int, collapsed: Boolean, onToggle: () -> Unit, onMenu: () -> Unit) {
+private fun SetlistFolderRow(name: String, count: Int, collapsed: Boolean, depth: Int, onToggle: () -> Unit, onMenu: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(start = 6.dp, top = 4.dp)
+            .padding(start = (6 + depth * 18).dp, top = 4.dp)
             .clip(RoundedCornerShape(8.dp))
             .combinedClickable(onClick = onToggle, onLongClick = onMenu)
             .padding(start = 8.dp),

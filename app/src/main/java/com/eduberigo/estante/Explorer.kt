@@ -387,6 +387,13 @@ class ExplorerState(private val prefs: Prefs) {
         prefs.homeCollapsed = homeCollapsed.toList()
     }
 
+    /** Pastas de setlists que mudaram de nome ou de lugar: continuam abertas ou fechadas como estavam. */
+    fun foldersMoved(map: Map<String, String>) {
+        if (map.isEmpty()) return
+        homeCollapsed = homeCollapsed.map { k -> if (k.startsWith("sf:")) map[k.drop(3)]?.let { "sf:$it" } ?: k else k }.toSet()
+        prefs.homeCollapsed = homeCollapsed.toList()
+    }
+
     /** Lista de arquivos com N estrelas aberta (null = não). */
     var ratingView by mutableStateOf<Int?>(null)
         private set
