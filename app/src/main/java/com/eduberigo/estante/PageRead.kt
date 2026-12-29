@@ -56,8 +56,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Lê a primeira e a última página de cada música: se é partitura (tem pauta) ou cifra, o que está escrito no alto e
- * no pé da página. Não muda nenhum arquivo; o resultado é uma lista para conferir nomes e páginas que faltam.
+ * Lê as páginas das músicas. Primeiro a primeira e a última de cada uma: se é partitura (tem pauta) ou cifra, o que está
+ * escrito no alto e no pé (lista para conferir nomes e páginas que faltam). Depois as do meio, só o texto, para a busca.
+ * Não muda nenhum arquivo.
  */
 object PageRead {
     sealed class Step {
@@ -89,12 +90,22 @@ object PageRead {
         }
     }
 
-    private fun key(f: File) = "$VERSION:${f.length()}:${f.lastModified()}"
+    fun key(f: File) = "$VERSION:${f.length()}:${f.lastModified()}"
 
     fun stop() { job?.cancel(); step = Step.Idle }
     fun ok() { step = Step.Idle }
 
-    private class Page(val staves: Int, val tabs: Int, val lines: List<String>, val top: String, val bottom: String)
+    private class Page(val staves: Int, val tabs: Int, val lines: List<TextLine>, val top: String, val bottom: String)
+
+    /** Uma página não lida agora (só o texto que já estava guardado). */
+    private fun ocr(bmp: Bitmap, rec: com.google.mlkit.vision.text.TextRecognizer): List<com.google.mlkit.vision.text.Text.Line> =
+        Tasks.await(rec.process(InputImage.fromBitmap(bmp, 0)), 60, TimeUnit.SECONDS)
+            .textBlocks.flatMap { it.lines }.filter { it.boundingBox != null && it.text.isNotBlank() }.sortedBy { it.boundingBox!!.top }
+
+    private fun textLines(l: List<com.google.mlkit.vision.text.Text.Line>, w: Int, h: Int) = l.map {
+        val b = it.boundingBox!!
+        TextLine(clean(it.text), android.graphics.RectF(b.left / w.toFloat(), b.top / h.toFloat(), b.right / w.toFloat(), b.bottom / h.toFloat()))
+    }
 
     private fun clean(s: String) = s.replace(Regex("[\\t\\r\\n|]+"), " ").trim()
 
@@ -104,17 +115,57 @@ object PageRead {
         val px = IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
         val g = ByteArray(w * h) { i -> val p = px[i]; (((p shr 16 and 255) * 3 + (p shr 8 and 255) * 6 + (p and 255)) / 10).toByte() }
         val c = StaffFind.count(g, w, h)
-        val t = Tasks.await(rec.process(InputImage.fromBitmap(bmp, 0)), 60, TimeUnit.SECONDS)
-        val l = t.textBlocks.flatMap { it.lines }.filter { it.boundingBox != null && it.text.isNotBlank() }.sortedBy { it.boundingBox!!.top }
+        val l = ocr(bmp, rec)
         // Altura da letra (em % da página) vai junto: o título costuma ser a maior.
         fun show(x: List<com.google.mlkit.vision.text.Text.Line>) = x.joinToString(" | ") { "${it.boundingBox!!.height() * 1000 / h}:${clean(it.text)}" }.take(400)
-        return Page(c.staves, c.tabs, l.map { it.text }, show(l.filter { it.boundingBox!!.top < h * 0.28 }.take(9)), show(l.filter { it.boundingBox!!.top > h * 0.9 }.takeLast(4)))
+        return Page(c.staves, c.tabs, textLines(l, w, h), show(l.filter { it.boundingBox!!.top < h * 0.28 }.take(9)), show(l.filter { it.boundingBox!!.top > h * 0.9 }.takeLast(4)))
     }
 
     private fun blank(w: Int, h: Int): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
 
+    private fun draw(r: PdfRenderer, i: Int): Bitmap {
+        val p = r.openPage(i)
+        try {
+            return blank(W, (W.toFloat() * p.height / p.width).toInt().coerceIn(1, W * 2)).also { p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
+        } finally {
+            p.close()
+        }
+    }
+
+    private fun image(f: File): Bitmap {
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        val raw = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, Integer.highestOneBit(maxOf(1, o.outWidth / W))) }) ?: error("imagem ilegível")
+        val b = Bitmap.createScaledBitmap(raw, W, (W.toFloat() * raw.height / raw.width).toInt().coerceIn(1, W * 2), true)
+        if (b !== raw) raw.recycle()
+        return b
+    }
+
+    private val isPdf: (File) -> Boolean = { it.extension.equals("pdf", true) }
+
+    /** Lê só o texto das páginas [want] que ainda não foram lidas. [tick] a cada página. */
+    fun texts(ctx: Context, f: File, want: (Int) -> List<Int>, rec: com.google.mlkit.vision.text.TextRecognizer, tick: (Int) -> Unit) {
+        val k = key(f)
+        val have = PageText.pages(ctx, k)
+        fun one(b: Bitmap, n: Int, i: Int) {
+            val l = try { textLines(ocr(b, rec), b.width, b.height) } finally { b.recycle() }
+            PageText.put(ctx, k, f.path, n, i, l)
+        }
+        if (isPdf(f)) ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            val r = PdfRenderer(fd)
+            try {
+                for (i in want(r.pageCount)) { if (i !in have) one(draw(r, i), r.pageCount, i); tick(i) }
+            } finally {
+                r.close()
+            }
+        } else { if (0 !in have) one(image(f), 1, 0); tick(0) }
+    }
+
+    fun recognizer() = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
     /** paginas, tipo, pautas da 1ª, pautas da última, alto da 1ª, pé da 1ª, alto da última, pé da última */
-    private fun read(f: File, rec: com.google.mlkit.vision.text.TextRecognizer): String {
+    private fun read(ctx: Context, f: File, rec: com.google.mlkit.vision.text.TextRecognizer): String {
+        val k = key(f)
         val pages = ArrayList<Page>()
         var n = 1
         if (f.extension.equals("pdf", true)) {
@@ -123,29 +174,22 @@ object PageRead {
                 try {
                     n = r.pageCount
                     for (i in listOf(0, n - 1).distinct()) {
-                        val p = r.openPage(i)
-                        val b = try {
-                            blank(W, (W.toFloat() * p.height / p.width).toInt().coerceIn(1, W * 2)).also { p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
-                        } finally {
-                            p.close()
-                        }
+                        val b = draw(r, i)
                         try { pages.add(look(b, rec)) } finally { b.recycle() }
+                        PageText.put(ctx, k, f.path, n, i, pages.last().lines)
                     }
                 } finally {
                     r.close()
                 }
             }
         } else {
-            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(f.path, o)
-            val raw = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, Integer.highestOneBit(maxOf(1, o.outWidth / W))) }) ?: error("imagem ilegível")
-            val b = Bitmap.createScaledBitmap(raw, W, (W.toFloat() * raw.height / raw.width).toInt().coerceIn(1, W * 2), true)
-            if (b !== raw) raw.recycle()
+            val b = image(f)
             try { pages.add(look(b, rec)) } finally { b.recycle() }
+            PageText.put(ctx, k, f.path, 1, 0, pages.last().lines)
         }
         val a = pages.first()
         val z = pages.last()
-        val kind = ChordText.kind(StaffCount(maxOf(a.staves, z.staves), a.tabs), if (pages.size > 1) a.lines + z.lines else a.lines)
+        val kind = ChordText.kind(StaffCount(maxOf(a.staves, z.staves), a.tabs), (if (pages.size > 1) a.lines + z.lines else a.lines).map { it.text })
         return listOf(n, kind, a.staves, z.staves, a.top, a.bottom, if (pages.size > 1) z.top else "", if (pages.size > 1) z.bottom else "").joinToString("\t")
     }
 
@@ -177,26 +221,30 @@ object PageRead {
                     top.filter { d -> top.none { d.path.startsWith(it.path + "/") } }.forEach { list(it, l, me) }
                     l.sortedWith(compareBy({ rank(it.path) }, { it.path }))
                 }
-                val todo = withContext(Dispatchers.IO) { files.filter { key(it) !in seen } }
+                val todo = withContext(Dispatchers.IO) {
+                    // Já lidos que mudaram de pasta ou de nome: atualiza o caminho.
+                    PageText.touchAll(ctx, files.mapNotNull { f -> key(f).takeIf { seen.containsKey(it) }?.let { it to f.path } })
+                    files.filter { !seen.containsKey(key(it)) }
+                }
                 val next = AtomicInteger()
                 val done = AtomicInteger(files.size - todo.size)
                 val bad = AtomicInteger()
                 val t0 = System.currentTimeMillis()
                 val before = done.get()
-                step = Step.Working("Lendo as páginas…", before, files.size)
+                step = Step.Working(ONE, before, files.size)
                 val log = file!!.appendingWriter()
                 try {
                     withContext(Dispatchers.Default) {
                         repeat(WORKERS) {
                             launch {
-                                val rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+                                val rec = recognizer()
                                 try {
                                     while (true) {
                                         me.ensureActive()
                                         val f = todo.getOrNull(next.getAndIncrement()) ?: break
                                         val k = key(f)
                                         val r = try {
-                                            read(f, rec)
+                                            read(ctx, f, rec)
                                         } catch (e: CancellationException) {
                                             throw e
                                         } catch (_: Throwable) {   // com senha, estragado…
@@ -207,10 +255,8 @@ object PageRead {
                                         synchronized(log) { log.write("$k\t$r\n"); log.flush() }
                                         val n = done.incrementAndGet()
                                         if (n % 10 == 0) {
-                                            val per = (System.currentTimeMillis() - t0) / (n - before).coerceAtLeast(1)
-                                            val min = per * (files.size - n) / 60000
-                                            val left = if (min < 1) "menos de 1 minuto" else if (min < 90) "uns $min minutos" else "umas ${(min + 30) / 60} horas"
-                                            scope.launch { if (me.isActive) step = Step.Working("Lendo as páginas…", n, files.size, left) }
+                                            val left = left(t0, n - before, files.size - n)
+                                            scope.launch { if (me.isActive) step = Step.Working(ONE, n, files.size, left) }
                                         }
                                     }
                                 } finally {
@@ -222,13 +268,68 @@ object PageRead {
                 } finally {
                     log.close()
                 }
-                step = Step.Done("${files.size} arquivos lidos." + if (bad.get() > 0) "\n\n${bad.get()} não abriram (com senha ou estragados)." else "")
+                val mid = middle(ctx, files, me)
+                step = Step.Done("${files.size} arquivos lidos." + (if (mid > 0) " Nos que têm várias páginas, mais $mid páginas do meio, para a busca." else "") + if (bad.get() > 0) "\n\n${bad.get()} não abriram (com senha ou estragados)." else "")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 step = Step.Done("Parou: ${e.message}. O que já foi lido ficou guardado.")
             }
         }
+    }
+
+    private const val ONE = "Etapa 1 de 2: primeira e última página de cada música"
+    private const val TWO = "Etapa 2 de 2: páginas do meio, para a busca"
+
+    private fun left(t0: Long, did: Int, todo: Int): String {
+        val min = (System.currentTimeMillis() - t0) / did.coerceAtLeast(1) * todo / 60000
+        return if (min < 1) "menos de 1 minuto" else if (min < 90) "uns $min minutos" else "umas ${(min + 30) / 60} horas"
+    }
+
+    /** Páginas do meio das músicas longas e dos livros em PDF: só o texto. Devolve quantas leu. */
+    private suspend fun middle(ctx: Context, files: List<File>, me: Job): Int {
+        val books = files.mapNotNull { f -> seen[key(f)]?.substringBefore('\t')?.toIntOrNull()?.takeIf { it > 2 && isPdf(f) }?.let { f to it } }.sortedBy { it.second }
+        val total = books.sumOf { it.second - 2 }
+        if (total == 0) return 0
+        step = Step.Working(TWO, 0, total)
+        val next = AtomicInteger()
+        val done = AtomicInteger()
+        val fresh = AtomicInteger()
+        val t0 = System.currentTimeMillis()
+        withContext(Dispatchers.Default) {
+            repeat(WORKERS) {
+                launch {
+                    val rec = recognizer()
+                    try {
+                        while (true) {
+                            me.ensureActive()
+                            val (f, n) = books.getOrNull(next.getAndIncrement()) ?: break
+                            val had = PageText.pages(ctx, key(f)).size
+                            var i = 0
+                            try {
+                                texts(ctx, f, { c -> (1 until c - 1).toList() }, rec) {
+                                    me.ensureActive()
+                                    i++
+                                    if (i > had) fresh.incrementAndGet()
+                                    val d = done.incrementAndGet()
+                                    if (d % 10 == 0) {
+                                        val l = if (fresh.get() > 0) left(t0, fresh.get(), total - d) else ""
+                                        scope.launch { if (me.isActive) step = Step.Working(TWO, d, total, l) }
+                                    }
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Throwable) {   // uma página estragada não para o resto
+                                done.addAndGet((n - 2 - i).coerceAtLeast(0))
+                            }
+                        }
+                    } finally {
+                        rec.close()
+                    }
+                }
+            }
+        }
+        return total
     }
 
     private fun File.appendingWriter() = java.io.FileWriter(this, true).buffered()
@@ -287,7 +388,7 @@ fun PageReadScreen(state: ExplorerState, volumes: List<Volume>) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when (st) {
                     is PageRead.Step.Idle -> {
-                        Text("O app olha a primeira e a última página de cada música da memória interna: separa partitura de cifra e lê o título escrito na folha. Nenhum arquivo é mudado, e funciona sem Internet.")
+                        Text("O app lê o que está escrito nas músicas da memória interna. Serve para separar partitura de cifra, conferir os nomes e procurar pelo texto (letra, título, marcações). Nenhum arquivo é mudado, e funciona sem Internet.")
                         Button(onClick = { PageRead.start(ctx, roots()) }) { Text("Começar a ler") }
                         OutlinedButton(onClick = { PageRead.send(ctx, roots()) }) { Text("Enviar o que já foi lido…") }
                     }
@@ -302,6 +403,7 @@ fun PageReadScreen(state: ExplorerState, volumes: List<Volume>) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedButton(onClick = PageRead::stop) { Text("Parar") }
+                        OutlinedButton(onClick = { PageRead.send(ctx, roots()) }) { Text("Enviar o que já foi lido…") }
                     }
                     is PageRead.Step.Done -> {
                         Text("Pronto", style = MaterialTheme.typography.titleLarge)

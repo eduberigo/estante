@@ -16,13 +16,14 @@ def font(n):
     return ImageFont.load_default(n)
 
 
-def page(title, n=8, foot=None, ang=0):
+def page(title, n=8, foot=None, ang=0, lyric=None):
     im = Image.new("L", (1240, 1754), 255); d = ImageDraw.Draw(im)
     if title: d.text((380, 60), title, fill=0, font=font(48))
     for s in range(n):
         y = 260 + s * 170
         for k in range(5): d.line((90, y + k * 13, 1150, y + k * 13), fill=0, width=2)
         for k in range(9): d.ellipse((160 + k * 110, y + 14 + (k * 7) % 30, 178 + k * 110, y + 28 + (k * 7) % 30), fill=0); d.line((177 + k * 110, y - 20, 177 + k * 110, y + 20), fill=0, width=2)
+    if lyric: d.text((160, 260 + 170 + 80), lyric, fill=0, font=font(30))
     if foot: d.text((600, 1690), foot, fill=0, font=font(26))
     return im.rotate(ang, fillcolor=235) if ang else im
 
@@ -44,6 +45,7 @@ save("out/le/jazz/Nome Errado.pdf", page("Blue Bossa"), page(None, foot="2"))
 save("out/le/jazz/Torta.pdf", page("Solar", ang=1.3))
 save("out/le/cantoras/Trem Bala.pdf", chords("Trem Bala"))
 save("out/le/cantoras/foto.jpg", page("Misty"))
+save("out/le/songbooks/Livro Um.pdf", page("Songbook"), page("Primeira"), page("Terceira", lyric="Yes - ter - day all my trou - bles"), page("Quarta"), page("Final"))
 save("out/le/a/Cópia de Perfect.pdf", page("Perfect")); save("out/le/a/Solo 01.jpg", page("Solo"))
 os.makedirs("out/le/x", exist_ok=True); open("out/le/x/estragado.pdf", "wb").write(b"%PDF-1.4 nada")
 sh(f'rm -rf "{T}"'); adb("push", "out/le/.", T, timeout=200)
@@ -51,7 +53,7 @@ antes = ls(T)
 sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --ez limpar true --es fixar "{T}"'); time.sleep(10)
 check("abre pela configuração", cfg("Ler as páginas")); shot("leitura-inicio")
 tap("Começar a ler", exact=True, wait=5)
-for _ in range(40):
+for _ in range(60):
     t = texts()
     if "Pronto" in t: break
     time.sleep(3)
@@ -75,6 +77,31 @@ check("cifra separada de partitura", f("Trem Bala.pdf", 4) == "cifra" and f("Tre
 check("imagem", f("foto.jpg", 4) == "partitura" and "misty" in f("foto.jpg", 7).lower())
 check("nenhum arquivo mudou", ls(T) == antes)
 sh("input keyevent 4"); time.sleep(1)
+# --- busca pelo texto das páginas
+sh(f"am force-stop {PKG}"); sh(f'am start -n {PKG}/.MainActivity --es buscar "yesterday"'); time.sleep(8)
+t = texts(); check("sem o texto das páginas, nada", not any("Livro Um" in v for v in t), str(t[:14]))
+tap("Texto das páginas", exact=True, wait=3); t = texts(); shot("texto-busca")
+check("acha a letra separada em sílabas e diz a página", any(v.startswith("Livro Um") for v in t) and any(v.startswith("p. 3") for v in t), str(t[:24]))
+tap("Livro Um", wait=3); shot("texto-previa"); t = texts()
+check("prévia já na página 3", any(re.search(r"\b3 ?/ ?5\b|3 de 5", v) for v in t), str([v for v in t if "5" in v][:8]))
+tap("Livro Um", wait=5); shot("texto-leitor"); t = texts()
+if not any("p. 3" in v for v in t):
+    sh(f'input tap {W // 2} {H // 2}'); time.sleep(2); t = texts()
+check("abre na página, com a faixa da busca", any('"yesterday"' in v and "p. 3" in v for v in t), str(t[:14]))
+sh("input keyevent 4"); time.sleep(2)
+# --- busca dentro da partitura aberta, ainda não lida
+sh(f"rm -f {FILES}/leitura-paginas.tsv {FILES}/../databases/textos.db*"); sh(f"am force-stop {PKG}")
+sh(f'am start -n {PKG}/.MainActivity --es abrir "{T}/songbooks/Livro Um.pdf"'); time.sleep(7)
+sh(f"input tap {W // 2} {H // 2}"); time.sleep(2)
+check("botão no leitor", tap("🔎 Buscar no texto", exact=True, wait=3))
+sh('input text "troubles"'); time.sleep(10); hide_ime(); time.sleep(6); t = texts(); shot("leitor-busca")
+check("lê na hora e acha", "1 lugar" in t and any(v.startswith("p. 3") for v in t), str(t[:14]))
+tap("p. 3", wait=4); t = texts(); shot("leitor-achou")
+check("vai para a página", any('"troubles"' in v and "p. 3" in v for v in t), str(t[:12]))
+check("fecha a busca", tap("✕", exact=True, wait=2) and not any('"troubles"' in v for v in texts()))
+sh("input keyevent 4"); time.sleep(2)
+for _ in range(1):
+    cfg("Ler as páginas"); tap("Começar a ler", exact=True, wait=40); sh("input keyevent 4"); time.sleep(2)
 # --- plano: setlist montado música por música; nomes simplificados na lista de livros
 plano = "\n".join("\t".join(x) for x in (
     ("ESTANTE-PLANO", "1", "Casamento geral"), ("raiz", T),

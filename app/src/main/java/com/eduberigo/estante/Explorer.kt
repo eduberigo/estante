@@ -284,6 +284,15 @@ class ExplorerState(private val prefs: Prefs) {
     var results by mutableStateOf<List<Entry>>(emptyList())
 
     /** Busca por palavra inteira (padrão): "ship" não acha "Friendship". Desligado = qualquer parte da palavra. */
+    var searchText by mutableStateOf(prefs.searchText)
+        private set
+
+    fun updateSearchText(v: Boolean) { searchText = v; prefs.searchText = v }
+
+    /** Achadas pelo texto das páginas: caminho → onde. */
+    var textHits by mutableStateOf<Map<String, PageText.Hit>>(emptyMap())
+    var textEntries by mutableStateOf<List<Entry>>(emptyList())
+
     var searchWhole by mutableStateOf(prefs.searchWhole)
         private set
 
@@ -593,6 +602,9 @@ class ExplorerState(private val prefs: Prefs) {
 
     fun closeSearch() {
         searching = false
+        OpenAt.clear()
+        textHits = emptyMap()
+        textEntries = emptyList()
         query2 = ""
         query = ""
         results = emptyList()
@@ -662,6 +674,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         AnnStore.relink(ctx, map)
         state.relink(map)
         Excluded.relink(map)
+        AppScope.launch { try { PageText.relink(ctx, map) } catch (_: Exception) {} }
     }
 
     /** Desfaz uma ação de arquivo. */
@@ -831,7 +844,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     }
 
     // Busca com pequeno atraso enquanto digita.
-    LaunchedEffect(state.query, state.indexVersion, state.searching, state.searchWhole) {
+    LaunchedEffect(state.query, state.indexVersion, state.searching, state.searchWhole, state.searchText) {
         if (!state.searching) return@LaunchedEffect
         delay(200)
         val q = state.query
@@ -840,6 +853,12 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         }
         state.results = f.whole
         state.resultsPart = f.part
+        val hits = if (!state.searchText || q.isBlank()) emptyList() else withContext(Dispatchers.IO) {
+            val have = f.whole.mapTo(HashSet()) { it.path }
+            try { PageText.search(ctx, q, state.searchWhole).filter { it.path !in have }.map { it to Fs.entry(File(it.path)) } } catch (_: Exception) { emptyList() }
+        }
+        state.textHits = hits.associate { it.first.path to it.first }
+        state.textEntries = hits.map { it.second }
     }
     LaunchedEffect(state.query) { state.showPart = false }
 
@@ -913,6 +932,8 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         val showFolderAction = state.searching || state.atHome || state.openSetlist != null
 
         fun click(e: Entry) {
+            val hit = if (state.searching) state.textHits[e.path] else null
+            if (hit != null) OpenAt.set(e.path, hit.page, state.query) else OpenAt.clear()
             if (state.selection.isNotEmpty()) {
                 state.toggleSel(e.path)
                 return
@@ -2035,10 +2056,18 @@ private fun SearchInfo(state: ExplorerState, roots: List<File>, onLibrary: () ->
             )
             // Liga/desliga a busca por palavra inteira (fica guardado).
             androidx.compose.material3.TextButton(onClick = onLibrary) { Text("Biblioteca…") }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.FilterChip(
                 selected = state.searchWhole,
                 onClick = { state.updateSearchWhole(!state.searchWhole) },
                 label = { Text("Palavra inteira") },
+            )
+            // Procura também no que está escrito nas folhas (o que já foi lido em "Ler as páginas").
+            androidx.compose.material3.FilterChip(
+                selected = state.searchText,
+                onClick = { state.updateSearchText(!state.searchText) },
+                label = { Text("Texto das páginas") },
                 modifier = Modifier.padding(start = 8.dp),
             )
         }
@@ -2056,6 +2085,16 @@ private fun SearchInfo(state: ExplorerState, roots: List<File>, onLibrary: () ->
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
+        }
+        if (state.searchText && state.query.isNotBlank()) {
+            val ctx = LocalContext.current
+            val read by androidx.compose.runtime.produceState(-1, state.query.isBlank()) { value = withContext(Dispatchers.IO) { try { PageText.count(ctx) } catch (_: Exception) { 0 } } }
+            if (read == 0) androidx.compose.material3.TextButton(onClick = { PageRead.open = true }, contentPadding = PaddingValues(0.dp)) {
+                Text("Nenhuma página foi lida ainda. Ler as páginas…", style = MaterialTheme.typography.labelMedium)
+            } else if (read > 0) Text(
+                "No texto das páginas: ${state.textEntries.size} ($read arquivos já lidos)",
+                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         if (n != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp).height(2.dp))
         if (state.query.isNotBlank()) {
@@ -2292,13 +2331,23 @@ private fun ResultsList(state: ExplorerState, onClick: (Entry) -> Unit, onLong: 
     EntryRows(
         state = state,
         list = list,
-        sub = { listOfNotNull(Album.of(it.path), state.shortFolder(it.file)).joinToString(" • ") },
+        sub = { e ->
+            val h = state.textHits[e.path]
+            if (h != null) "p. ${h.page + 1}" + (if (h.more > 0) " e mais ${h.more}" else "") + (if (h.line.isNotEmpty()) ": \"${h.line}\"" else "") + " • " + state.shortFolder(e.file)
+            else listOfNotNull(Album.of(e.path), state.shortFolder(e.file)).joinToString(" • ")
+        },
         title = { it.title },
         highlight = tokens + tokens2,
         onClick = onClick,
         onLong = onLong,
         tail = tail,
         tailLabel = "Dentro de outra palavra",
+        more = "No texto das páginas" to remember(state.textEntries, state.textHits, tokens2, tail) {
+            val shown = tail.mapTo(HashSet()) { it.path }
+            state.textEntries.filter { e ->
+                e.path !in shown && (tokens2.isEmpty() || Fs.norm(state.shortFolder(e.file) + " " + e.name + " " + state.textHits[e.path]?.line.orEmpty()).let { k -> tokens2.all { k.contains(it) } })
+            }
+        },
     )
 }
 
@@ -2716,7 +2765,7 @@ fun PreviewPane(
     LaunchedEffect(doc) {
         doc?.let {
             if (!started) {
-                page = it.startPage
+                page = OpenAt.page(entry.file)?.takeIf { p -> it.pageFiles == null && p < it.pageCount } ?: it.startPage
                 started = true
             } else if (page >= it.pageCount) {
                 page = 0
@@ -3071,16 +3120,18 @@ internal fun EntryRows(
     onLong: (Entry) -> Unit,
     tail: List<Entry> = emptyList(),
     tailLabel: String = "",
+    more: Pair<String, List<Entry>>? = null,
 ) {
     val ctx = LocalContext.current
     val vols = remember { Fs.volumes(ctx) }
-    androidx.compose.runtime.SideEffect { state.visible = list + tail }
-    val groups: List<Pair<String?, List<Entry>>> = remember(list, tail, state.groupByVolume, state.groupByFolder) {
+    androidx.compose.runtime.SideEffect { state.visible = list + tail + more?.second.orEmpty() }
+    val groups: List<Pair<String?, List<Entry>>> = remember(list, tail, more, state.groupByVolume, state.groupByFolder) {
         groupEntries(state, list, vols) +
             // Menos relevantes, sempre depois de todos os outros (ex.: palavra dentro de outra palavra).
-            if (tail.isEmpty()) emptyList() else groupEntries(state, tail, vols).map { (l, items) ->
+            (if (tail.isEmpty()) emptyList() else groupEntries(state, tail, vols).map { (l, items) ->
                 (if (l == null) tailLabel else "$tailLabel — $l") to items
-            }
+            }) +
+            if (more == null || more.second.isEmpty()) emptyList() else listOf<Pair<String?, List<Entry>>>(more)
     }
     Column(Modifier.fillMaxSize()) {
         Row(

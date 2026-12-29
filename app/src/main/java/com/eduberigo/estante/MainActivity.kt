@@ -268,6 +268,11 @@ class Prefs(ctx: Context) {
     fun setUnifyKey(tab: Int, key: String) { sp.edit().putString("unifyKey$tab", key).apply() }
 
     /** Busca por palavra inteira (padrão ligado). */
+    /** Buscar também no texto lido das páginas. */
+    var searchText: Boolean
+        get() = sp.getBoolean("searchText", false)
+        set(v) { sp.edit().putBoolean("searchText", v).apply() }
+
     var searchWhole: Boolean
         get() = sp.getBoolean("searchWhole", true)
         set(v) { sp.edit().putBoolean("searchWhole", v).apply() }

@@ -229,8 +229,11 @@ fun ReaderScreen(
     }
 
     val count = doc.pageCount.coerceAtLeast(1)
+    val openPage = remember(file) { OpenAt.page(file).takeIf { doc.pageFiles == null } }
+    val find = remember(file) { FindInDoc(ctx, file, doc.pageFiles, OpenAt.words(file).orEmpty()) }
+    LaunchedEffect(find, find.query) { find.run(count) }
     val pager = rememberPagerState(
-        initialPage = if (startAtEnd) count - 1 else doc.startPage.coerceIn(0, count - 1),
+        initialPage = if (startAtEnd) count - 1 else (openPage ?: doc.startPage).coerceIn(0, count - 1),
         pageCount = { count },
     )
     val scope = rememberCoroutineScope()
@@ -409,6 +412,7 @@ fun ReaderScreen(
                 look = n?.look ?: Look(),
                 manual = n?.cropFor(pg),
                 anns = n?.pages?.get(pg).orEmpty(),
+                marks = find.marks(index),
                 anchors = n?.anchors.orEmpty().filter { it.page == pg },
                 jumps = n?.jumps.orEmpty().filter { it.page == pg },
                 tool = tool,
@@ -558,6 +562,7 @@ fun ReaderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BarButton("✎ Anotar", true) { tool = Tool.PEN; showBars = false }
+                    BarButton("🔎 Buscar no texto", true) { find.asking = true }
                     BarButton("⚓ Âncoras${if (anchors.isNotEmpty()) " (${anchors.size})" else ""}", true) { anchorList = true }
                     BarButton("◐ Imagem", true) { imagePanel = true; showBars = false }
                     BarButton("✂ Recortar", true) { cropEdit = true; showBars = false }
@@ -767,6 +772,12 @@ fun ReaderScreen(
                 },
                 confirmButton = { TextButton(onClick = { anchorList = false }) { Text("Fechar") } },
             )
+        }
+
+        if (find.asking) FindDialog(find, count, pager.currentPage) { p -> find.asking = false; showBars = false; goTo(p) }
+        // O que está sendo procurado: pula de um lugar para o outro.
+        if (find.query.isNotBlank() && !find.asking && tool == null && !cropEdit) {
+            FindBar(find, pager.currentPage, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 10.dp)) { goTo(it) }
         }
 
         // Voltar e lupa discretos, sempre à mão (o gesto da borda às vezes não chega ao app).
@@ -1026,6 +1037,7 @@ private fun PageView(
     look: Look,
     manual: RectF?,
     anns: List<Ann>,
+    marks: List<RectF>,
     anchors: List<Anchor>,
     jumps: List<Jump>,
     tool: Tool?,
@@ -1210,6 +1222,11 @@ private fun PageView(
                         modifier = Modifier.fillMaxSize(),
                     )
                     Canvas(Modifier.fillMaxSize()) {
+                        marks.forEach { b ->
+                            val a = map.toView(b.left, b.top)
+                            val z = map.toView(b.right, b.bottom)
+                            drawRect(Color(0xFFFFC107), Offset(a.x - 6f, a.y - 4f), Size(z.x - a.x + 12f, z.y - a.y + 8f), alpha = 0.38f)
+                        }
                         AnnDraw.draw(this, map, anns, tm)
                         if (live.size >= 2) {
                             val preview = when (tool) {
