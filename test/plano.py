@@ -482,6 +482,9 @@ tap("Gravar", exact=True, wait=4)
 check("grava no nome do arquivo", "./jazz/Blue Bossa - Joe Henderson - New Real Book 2 - latinx - Cm - 140.pdf" in ls(T), str([x for x in ls(T) if "Bossa" in x]))
 t = busca("alimony")
 sh(f"am force-stop {PKG}"); sh(f"am start -n {PKG}/.MainActivity"); time.sleep(7)
+for _ in range(8):
+    if node(dump(), "Artistas", exact=True) is not None: break
+    sh(f"input swipe {W // 4} {H * 3 // 4} {W // 4} {H // 3} 400"); time.sleep(1.2)
 tap("Artistas", exact=True, wait=4); t = texts(); shot("album-artistas")
 check("'antiga' e 'Joseph Kosma': só o segundo é artista", "Joseph Kosma" in t and not any(v.lower() in ("antiga", "alimony", "19100") for v in t), str(t[:30]))
 crash = adb("logcat", "-d", "-b", "crash")
