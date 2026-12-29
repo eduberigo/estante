@@ -95,16 +95,30 @@ object PageRead {
     fun stop() { job?.cancel(); step = Step.Idle }
     fun ok() { step = Step.Idle }
 
-    private class Page(val staves: Int, val tabs: Int, val lines: List<TextLine>, val top: String, val bottom: String)
+    private class Page(val staves: Int, val tabs: Int, val raw: List<String>, val lines: List<TextLine>, val top: String, val bottom: String)
 
-    /** Uma página não lida agora (só o texto que já estava guardado). */
     private fun ocr(bmp: Bitmap, rec: com.google.mlkit.vision.text.TextRecognizer): List<com.google.mlkit.vision.text.Text.Line> =
         Tasks.await(rec.process(InputImage.fromBitmap(bmp, 0)), 60, TimeUnit.SECONDS)
             .textBlocks.flatMap { it.lines }.filter { it.boundingBox != null && it.text.isNotBlank() }.sortedBy { it.boundingBox!!.top }
 
-    private fun textLines(l: List<com.google.mlkit.vision.text.Text.Line>, w: Int, h: Int) = l.map {
-        val b = it.boundingBox!!
-        TextLine(clean(it.text), android.graphics.RectF(b.left / w.toFloat(), b.top / h.toFloat(), b.right / w.toFloat(), b.bottom / h.toFloat()))
+    /**
+     * Linhas para a busca. A letra embaixo das notas vem em pedaços ("Yes - ter -", "day all my"): os que estão na mesma
+     * altura e perto viram uma linha só, para a palavra ficar inteira.
+     */
+    private fun textLines(l: List<com.google.mlkit.vision.text.Text.Line>, w: Int, h: Int): List<TextLine> {
+        val rows = ArrayList<Pair<StringBuilder, android.graphics.Rect>>()
+        for (x in l.sortedBy { it.boundingBox!!.left }) {
+            val b = x.boundingBox!!
+            val row = rows.filter { (_, r) ->
+                val over = minOf(r.bottom, b.bottom) - maxOf(r.top, b.top)
+                over > minOf(r.height(), b.height()) * 0.6f && b.left - r.right < w * 0.3f && b.left > r.right - b.height()
+            }.maxByOrNull { it.second.right }
+            if (row == null) rows.add(StringBuilder(clean(x.text)) to android.graphics.Rect(b))
+            else { row.first.append(' ').append(clean(x.text)); row.second.union(b) }
+        }
+        return rows.sortedBy { it.second.top }.map { (t, b) ->
+            TextLine(t.toString(), android.graphics.RectF(b.left / w.toFloat(), b.top / h.toFloat(), b.right / w.toFloat(), b.bottom / h.toFloat()))
+        }
     }
 
     private fun clean(s: String) = s.replace(Regex("[\\t\\r\\n|]+"), " ").trim()
@@ -118,7 +132,7 @@ object PageRead {
         val l = ocr(bmp, rec)
         // Altura da letra (em % da página) vai junto: o título costuma ser a maior.
         fun show(x: List<com.google.mlkit.vision.text.Text.Line>) = x.joinToString(" | ") { "${it.boundingBox!!.height() * 1000 / h}:${clean(it.text)}" }.take(400)
-        return Page(c.staves, c.tabs, textLines(l, w, h), show(l.filter { it.boundingBox!!.top < h * 0.28 }.take(9)), show(l.filter { it.boundingBox!!.top > h * 0.9 }.takeLast(4)))
+        return Page(c.staves, c.tabs, l.map { it.text }, textLines(l, w, h), show(l.filter { it.boundingBox!!.top < h * 0.28 }.take(9)), show(l.filter { it.boundingBox!!.top > h * 0.9 }.takeLast(4)))
     }
 
     private fun blank(w: Int, h: Int): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
@@ -189,7 +203,7 @@ object PageRead {
         }
         val a = pages.first()
         val z = pages.last()
-        val kind = ChordText.kind(StaffCount(maxOf(a.staves, z.staves), a.tabs), (if (pages.size > 1) a.lines + z.lines else a.lines).map { it.text })
+        val kind = ChordText.kind(StaffCount(maxOf(a.staves, z.staves), a.tabs), if (pages.size > 1) a.raw + z.raw else a.raw)
         return listOf(n, kind, a.staves, z.staves, a.top, a.bottom, if (pages.size > 1) z.top else "", if (pages.size > 1) z.bottom else "").joinToString("\t")
     }
 

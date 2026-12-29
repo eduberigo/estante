@@ -119,7 +119,7 @@ c = [x for x in s if x.get("name") == "Casamento"]
 check("setlist geral com as 2 músicas, no nome novo", len(c) == 1 and c[0].get("folder") == "Casamentos" and [i["path"].split("/")[-1] for i in c[0]["items"]] == ["Blue Bossa.pdf", "Trem Bala.pdf"], str(c)[:300])
 tap("OK", exact=True, wait=2); sh("input keyevent 4"); time.sleep(1)
 # --- de novo: nada para ler, mesmo com o arquivo renomeado
-cfg("Ler as páginas"); tap("Começar a ler", exact=True, wait=5); n1 = sh(f"cat {FILES}/leitura-paginas.tsv | wc -l").strip()
+cfg("Ler as páginas"); tap("OK", exact=True, wait=2); tap("Começar a ler", exact=True, wait=5); n1 = sh(f"cat {FILES}/leitura-paginas.tsv | wc -l").strip()
 check("não lê de novo o que já leu", n1 == str(len(R)), f"{n1} x {len(R)}")
 crash = adb("logcat", "-d", "-b", "crash")
 check("sem travamento", "com.eduberigo" not in crash, crash[:600])
