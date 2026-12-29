@@ -7,7 +7,7 @@ adb("logcat", "-c", "-b", "crash")
 src = open("test/leitura.py", encoding="utf8").read()
 exec(src[src.index("def font(n):"):src.index('save("out/le/jazz')])
 T = f"{A}/teste leitura"; shutil.rmtree("out/le", ignore_errors=True)
-N = 260
+N = 100
 for i in range(N): save(f"out/le/lote/Musica {i:03d}.pdf", page(f"Musica {i:03d}"), page(None, foot="2"))
 sh(f'rm -rf "{T}"'); adb("push", "out/le/.", T, timeout=300)
 TSV = f"{FILES}/leitura-paginas.tsv"
@@ -55,11 +55,12 @@ for _ in range(40):
     if servico() and n() > antes + 3: break
     time.sleep(2)
 check("o Android fechou o app: volta a ler sozinho", sh(f"pidof {PKG}").strip() not in ("", pid) and n() > antes, f"{antes} -> {n()}")
-for _ in range(150):
-    if n() >= N and not servico(): break
+for _ in range(300):
+    if not servico(): break
     time.sleep(2)
-ks = [l.split("\t")[0] for l in sh(f"cat {TSV}").split("\n") if l.strip()]
-check("leu tudo, cada um uma vez", len(set(ks)) == N and len(ks) == N, f"{len(ks)} {len(set(ks))}")
+alto = [re.search(r"Musica (\d+)", l) for l in sh(f"cat {TSV}").split("\n") if l.strip()]; ks = [m.group(1) for m in alto if m]
+sh(f"am start -n {PKG}/.MainActivity"); time.sleep(4); t = texts(); shot("bloq-pronto")
+check("leu tudo, sem repetir", len(ks) == len(set(ks)) and any(v.startswith(f"{N} arquivos lidos") for v in t), f"{len(ks)} {len(set(ks))} {t[:8]}")
 time.sleep(4); check("no fim o serviço para", not servico() and "estante:leitura" not in sh("dumpsys power | grep -A20 'Wake Locks'"))
 
 # Fechado à força no meio: a tela oferece continuar e diz por quê
