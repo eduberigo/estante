@@ -1,6 +1,5 @@
 package com.eduberigo.estante
 
-import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -8,7 +7,11 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.Environment
 import android.os.ParcelFileDescriptor
-import android.view.WindowManager
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,7 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,7 +87,9 @@ object PageRead {
         if (file != null) return
         file = File(ctx.filesDir, "leitura-paginas.tsv").also { f ->
             try {
-                if (f.exists()) f.forEachLine { l -> l.indexOf('\t').let { i -> if (i > 0) seen[l.substring(0, i)] = l.substring(i + 1) } }
+                if (f.exists()) f.forEachLine { l -> l.indexOf('\t').let { i ->
+                    // Os que não abriram são tentados de novo quando o app reabre: o aparelho pode ter dormido no meio.
+                    if (i > 0 && !l.startsWith(BAD, i + 1)) seen[l.substring(0, i)] = l.substring(i + 1) } }
             } catch (_: Exception) {
             }
         }
@@ -94,17 +98,41 @@ object PageRead {
     /** No cartão há centenas de milhares de páginas soltas, com datas iguais: o nome entra junto para não confundir duas. */
     fun key(f: File) = "$VERSION:${f.length()}:${f.lastModified()}" + if (CardRead.onCard(f.path) && !isPdf(f)) ":" + Integer.toHexString(f.name.hashCode()) else ""
 
-    fun stop() { job?.cancel(); step = Step.Idle }
+    private var app: Context? = null
+
+    /** Guarda o que está sendo lido e liga o serviço que mantém a leitura com o tablet bloqueado. */
+    private fun begin(ctx: Context, card: Boolean, dirs: List<File>, fromService: Boolean) {
+        app = ctx.applicationContext
+        ReadState.begin(ctx, card, dirs)
+        if (!fromService) try {
+            ReadService.start(ctx.applicationContext)
+        } catch (e: Exception) {
+            android.util.Log.w("Estante", "serviço da leitura", e)
+        }
+    }
+
+    private fun finish(ctx: Context, s: Step) { ReadState.end(ctx); step = s }
+
+    /** Continua a leitura que foi interrompida. */
+    fun resume(ctx: Context, fromService: Boolean = false): Boolean {
+        val a = ReadState.load(ctx) ?: return false
+        Excluded.init(ctx.applicationContext)   // religado pelo Android, sem passar pela tela
+        if (a.card) startCard(ctx, a.dirs, fromService) else start(ctx, a.dirs, fromService)
+        return true
+    }
+
+    fun stop() { job?.cancel(); app?.let { ReadState.end(it) }; step = Step.Idle }
 
     /** Leitura do cartão: usa a mesma tela e o mesmo "Parar". */
-    fun startCard(ctx: Context, dirs: List<File>) {
+    fun startCard(ctx: Context, dirs: List<File>, fromService: Boolean = false) {
         job?.cancel()
         step = Step.Working("Cartão: contando as páginas…")
+        begin(ctx, true, dirs, fromService)
         job = scope.launch {
             val me = coroutineContext[Job]!!
             try {
                 val r = CardRead.run(ctx, dirs, me) { s -> scope.launch { if (me.isActive) step = s } }
-                step = Step.Done(r)
+                finish(ctx, Step.Done(r))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -127,8 +155,14 @@ object PageRead {
 
     internal class Page(val staves: Int, val tabs: Int, val raw: List<String>, val lines: List<TextLine>, val top: String, val bottom: String)
 
+    /** Espera a mesma leitura por alguns minutos: se o aparelho dormiu no meio, a imagem não pode ser descartada antes de acabar. */
+    private fun <T> wait(t: com.google.android.gms.tasks.Task<T>): T {
+        repeat(4) { try { return Tasks.await(t, 60, TimeUnit.SECONDS) } catch (_: java.util.concurrent.TimeoutException) { } }
+        return Tasks.await(t, 60, TimeUnit.SECONDS)
+    }
+
     private fun ocr(bmp: Bitmap, rec: com.google.mlkit.vision.text.TextRecognizer): List<com.google.mlkit.vision.text.Text.Line> =
-        Tasks.await(rec.process(InputImage.fromBitmap(bmp, 0)), 60, TimeUnit.SECONDS)
+        wait(rec.process(InputImage.fromBitmap(bmp, 0)))
             .textBlocks.flatMap { it.lines }.filter { it.boundingBox != null && it.text.isNotBlank() }.sortedBy { it.boundingBox!!.top }
 
     /**
@@ -252,9 +286,14 @@ object PageRead {
     private val first = listOf("/lorenza/", "/pastas antigas/", "/RBK", "/NRBK", "/real books nomeados/")
     private fun rank(p: String) = first.indexOfFirst { p.contains(it, true) }.let { if (it < 0) first.size else it }
 
-    fun start(ctx: Context, dirs: List<File>) {
+    private const val BAD = "0\tnão abriu"
+
+    private fun missing(f: File) = f.path !in ReadState.suspects && !seen.containsKey(key(f))
+
+    fun start(ctx: Context, dirs: List<File>, fromService: Boolean = false) {
         job?.cancel()
         step = Step.Working("Listando os arquivos…")
+        begin(ctx, false, dirs, fromService)
         job = scope.launch {
             val me = coroutineContext[Job]!!
             try {
@@ -268,7 +307,7 @@ object PageRead {
                 val todo = withContext(Dispatchers.IO) {
                     // Já lidos que mudaram de pasta ou de nome: atualiza o caminho.
                     PageText.touchAll(ctx, files.mapNotNull { f -> key(f).takeIf { seen.containsKey(it) }?.let { it to f.path } })
-                    files.filter { !seen.containsKey(key(it)) }
+                    files.filter(::missing)
                 }
                 val next = AtomicInteger()
                 val done = AtomicInteger(files.size - todo.size)
@@ -288,15 +327,20 @@ object PageRead {
                                         val f = todo.getOrNull(next.getAndIncrement()) ?: break
                                         val k = key(f)
                                         val r = try {
-                                            read(ctx, f, rec)
+                                            ReadState.reading(ctx, f.path) { read(ctx, f, rec) }
                                         } catch (e: CancellationException) {
                                             throw e
+                                        } catch (_: java.util.concurrent.TimeoutException) {   // demorou demais: fica para a próxima
+                                            bad.incrementAndGet()
+                                            null
                                         } catch (_: Throwable) {   // com senha, estragado…
                                             bad.incrementAndGet()
-                                            "0\tnão abriu\t0\t0\t\t\t\t"
+                                            "$BAD\t0\t0\t\t\t\t"
                                         }
-                                        seen[k] = r
-                                        synchronized(log) { log.write("$k\t$r\n"); log.flush() }
+                                        if (r != null) {
+                                            seen[k] = r
+                                            synchronized(log) { log.write("$k\t$r\n"); log.flush() }
+                                        }
                                         val n = done.incrementAndGet()
                                         if (n % 10 == 0) {
                                             val left = left(t0, n - before, files.size - n)
@@ -313,7 +357,7 @@ object PageRead {
                     log.close()
                 }
                 val mid = middle(ctx, files, me)
-                step = Step.Done("${files.size} arquivos lidos." + (if (mid > 0) " Nos que têm várias páginas, mais $mid páginas do meio, para a busca." else "") + if (bad.get() > 0) "\n\n${bad.get()} não abriram (com senha ou estragados)." else "")
+                finish(ctx, Step.Done("${files.size} arquivos lidos." + (if (mid > 0) " Nos que têm várias páginas, mais $mid páginas do meio, para a busca." else "") + (if (bad.get() > 0) "\n\n${bad.get()} não abriram (com senha ou estragados)." else "") + skipped()))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -332,7 +376,7 @@ object PageRead {
 
     /** Páginas do meio das músicas longas e dos livros em PDF: só o texto. Devolve quantas leu. */
     private suspend fun middle(ctx: Context, files: List<File>, me: Job): Int {
-        val books = files.mapNotNull { f -> seen[key(f)]?.substringBefore('\t')?.toIntOrNull()?.takeIf { it > 2 && isPdf(f) }?.let { f to it } }.sortedBy { it.second }
+        val books = files.mapNotNull { f -> seen[key(f)]?.substringBefore('\t')?.toIntOrNull()?.takeIf { it > 2 && isPdf(f) && f.path !in ReadState.suspects }?.let { f to it } }.sortedBy { it.second }
         val total = books.sumOf { it.second - 2 }
         if (total == 0) return 0
         step = Step.Working(TWO, 0, total)
@@ -351,7 +395,7 @@ object PageRead {
                             val had = PageText.pages(ctx, key(f)).size
                             var i = 0
                             try {
-                                texts(ctx, f, { c -> (1 until c - 1).toList() }, rec) {
+                                if (had < n) ReadState.reading(ctx, f.path) { texts(ctx, f, { c -> (1 until c - 1).toList() }, rec) {
                                     me.ensureActive()
                                     i++
                                     if (i > had) fresh.incrementAndGet()
@@ -360,7 +404,7 @@ object PageRead {
                                         val l = if (fresh.get() > 0) left(t0, fresh.get(), total - d) else ""
                                         scope.launch { if (me.isActive) step = Step.Working(TWO, d, total, l) }
                                     }
-                                }
+                                } } else done.addAndGet(n - 2)
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Throwable) {   // uma página estragada não para o resto
@@ -376,6 +420,8 @@ object PageRead {
         }
         return total
     }
+
+    internal fun skipped() = ReadState.suspects.size.let { if (it == 0) "" else "\n\n$it ${if (it == 1) "arquivo ficou" else "arquivos ficaram"} de fora: o app fechou duas vezes enquanto lia." }
 
     private fun File.appendingWriter() = java.io.FileWriter(this, true).buffered()
 
@@ -398,6 +444,9 @@ object PageRead {
                             z.write("${f.parent}\t${f.name.replace('\t', ' ')}\t${f.length()}\t$r\n".toByteArray()); c++
                         }
                         z.closeEntry()
+                        z.putNextEntry(java.util.zip.ZipEntry("paradas.txt"))
+                        z.write(ReadState.report(ctx).toByteArray())
+                        z.closeEntry()
                     }
                     out to c
                 }
@@ -413,14 +462,12 @@ object PageRead {
 fun PageReadScreen(state: ExplorerState, volumes: List<Volume>) {
     val ctx = LocalContext.current
     val st = PageRead.step
-    val act = ctx as? Activity
-    if (st is PageRead.Step.Working) DisposableEffect(Unit) {
-        act?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        onDispose { act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-    }
+    // A leitura funciona sem o aviso; ele só mostra o andamento e o "Parar" com o tablet bloqueado.
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun ask() { if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) perm.launch(Manifest.permission.POST_NOTIFICATIONS) }
     // O cartão é lido à parte: são os songbooks em páginas soltas.
     val cards = remember(volumes) { CardRead.roots(state.searchRoots(volumes), volumes) }
-    var card by remember { mutableStateOf(false) }
+    var card by remember { mutableStateOf(CardRead.running) }
     fun roots() = state.searchRoots(volumes).filter { it.path.startsWith("/storage/emulated/") || it.path.startsWith("/sdcard/") }.flatMap { d ->
         if (volumes.any { it.dir.path == d.path }) d.listFiles { f -> f.isDirectory && !f.name.startsWith(".") && f.name !in systemDirs }?.toList().orEmpty() else listOf(d)
     }
@@ -435,14 +482,21 @@ fun PageReadScreen(state: ExplorerState, volumes: List<Volume>) {
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when (st) {
                     is PageRead.Step.Idle -> {
+                        val cut = remember { ReadState.load(ctx) }
+                        if (cut != null) {
+                            Text("A leitura ${if (cut.card) "do cartão " else ""}foi interrompida", style = MaterialTheme.typography.titleMedium)
+                            Text("O que já foi lido está guardado. " + remember { ReadState.lastExit(ctx) })
+                            Button(onClick = { card = cut.card; ask(); PageRead.resume(ctx) }) { Text("Continuar a leitura") }
+                            HorizontalDivider()
+                        }
                         Text("O app lê o que está escrito nas músicas da memória interna. Serve para separar partitura de cifra, conferir os nomes e procurar pelo texto (letra, título, marcações). Nenhum arquivo é mudado, e funciona sem Internet.")
-                        Button(onClick = { PageRead.start(ctx, roots()) }) { Text("Começar a ler") }
+                        Button(onClick = { ask(); PageRead.start(ctx, roots()) }) { Text("Começar a ler") }
                         OutlinedButton(onClick = { PageRead.send(ctx, roots()) }) { Text("Enviar o que já foi lido…") }
                         if (cards.isNotEmpty()) {
                             HorizontalDivider()
                             Text("Cartão", style = MaterialTheme.typography.titleMedium)
                             Text("São muitas páginas: leva várias noites. Primeiro vêm as 15 primeiras e as 15 últimas páginas de cada livro, onde ficam os índices; depois o resto. Pode parar e continuar quando quiser.")
-                            Button(onClick = { card = true; PageRead.startCard(ctx, cards) }) { Text("Ler o cartão") }
+                            Button(onClick = { card = true; ask(); PageRead.startCard(ctx, cards) }) { Text("Ler o cartão") }
                             OutlinedButton(onClick = { PageRead.sendCard(ctx) }) { Text("Enviar a leitura do cartão…") }
                         }
                     }
@@ -453,7 +507,7 @@ fun PageReadScreen(state: ExplorerState, volumes: List<Volume>) {
                             Text("${st.done} de ${st.total}" + if (st.left.isNotEmpty()) " • faltam ${st.left}" else "")
                         } else LinearProgressIndicator(Modifier.fillMaxWidth())
                         Text(
-                            "Deixe o tablet na tomada, com o app aberto. Se parar, na próxima vez continua de onde estava.",
+                            "Pode bloquear o tablet ou usar outro app: a leitura continua. Deixe na tomada.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedButton(onClick = PageRead::stop) { Text("Parar") }

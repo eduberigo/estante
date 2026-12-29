@@ -59,7 +59,7 @@ object CardRead {
         if (f.exists()) f.forEachLine { l ->
             val a = l.indexOf('\t')
             val b = if (a > 0) l.indexOf('\t', a + 1) else -1
-            if (b > 0) l.substring(a + 1, b).toIntOrNull()?.let { seen.add(mark(l.substring(0, a), it)) }
+            if (b > 0) l.substring(a + 1, b).toIntOrNull()?.takeIf { "\tnão abriu\t" !in l }?.let { seen.add(mark(l.substring(0, a), it)) }
         }
         file = f
     }
@@ -90,7 +90,7 @@ object CardRead {
         }
         all.filter { it.extension.equals("pdf", true) }.forEach { out.add(Item(it, stage)) }
         count(out.size)
-        return out.filter { !has(it.mark) }
+        return out.filter { !has(it.mark) && it.f.path !in ReadState.suspects }
     }
 
     /** Etapa 1: de um livro, as [EDGE] primeiras e as [EDGE] últimas páginas. Etapa 2: o miolo e as músicas soltas. */
@@ -125,7 +125,7 @@ object CardRead {
                 read += n; bad += b
             }
             return (if (read == 0) "Não há página nova para ler no cartão." else "$read páginas do cartão lidas agora.") +
-                if (bad > 0) "\n\n$bad não abriram (estragadas ou com senha)." else ""
+                (if (bad > 0) "\n\n$bad não abriram (estragadas ou com senha)." else "") + PageRead.skipped()
         } finally {
             running = false
         }
@@ -156,10 +156,12 @@ object CardRead {
                             for (x in q) {
                                 me.ensureActive()
                                 try {
-                                    if (x.part == 0) write(x.f, 0, "1\t" + page(ctx, x.f, 0, 1, rec) { PageRead.image(x.f) })
-                                    else { pdf(ctx, x, rec, me, ::write); write(x.f, -x.part, "0\tfim\t0\t0\t\t\t") }
+                                    ReadState.reading(ctx, x.f.path) { if (x.part == 0) write(x.f, 0, "1\t" + page(ctx, x.f, 0, 1, rec) { PageRead.image(x.f) })
+                                    else { pdf(ctx, x, rec, me, ::write); write(x.f, -x.part, "0\tfim\t0\t0\t\t\t") } }
                                 } catch (e: CancellationException) {
                                     throw e
+                                } catch (_: java.util.concurrent.TimeoutException) {   // demorou demais: fica para a próxima
+                                    bad.incrementAndGet()
                                 } catch (e: Throwable) {
                                     if (!x.f.exists()) throw NoCard()
                                     bad.incrementAndGet()
@@ -216,6 +218,9 @@ object CardRead {
             z.putNextEntry(java.util.zip.ZipEntry("cartao.tsv"))
             z.write("caminho\tpagina\tpaginas\ttipo\tpautas\ttabs\talto\tpe\ttexto\n".toByteArray())
             f.inputStream().buffered().use { it.copyTo(z) }
+            z.closeEntry()
+            z.putNextEntry(java.util.zip.ZipEntry("paradas.txt"))
+            z.write(ReadState.report(ctx).toByteArray())
             z.closeEntry()
         }
         return out
