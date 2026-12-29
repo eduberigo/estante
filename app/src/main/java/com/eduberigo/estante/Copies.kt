@@ -320,7 +320,8 @@ object Copies {
     suspend fun runs(volumes: List<Volume>): List<Run> = withContext(Dispatchers.IO) {
         volumes.flatMap { v -> File(v.dir, FOLDER).listFiles { f -> f.isDirectory && File(f, MAP).isFile }?.toList() ?: emptyList() }
             .sortedByDescending { it.name }
-            .map { d -> Run(d, File(d, MAP).useLines { l -> l.count { it.isNotBlank() } }) }
+            // Cartão com erro de leitura, ou pasta sendo devolvida neste instante: fica de fora desta vez.
+            .mapNotNull { d -> try { Run(d, File(d, MAP).useLines { l -> l.count { it.isNotBlank() } }) } catch (_: java.io.IOException) { null } }
     }
 
     fun giveBack(run: File, state: ExplorerState, onReindex: () -> Unit) {
