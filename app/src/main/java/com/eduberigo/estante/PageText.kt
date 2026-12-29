@@ -151,7 +151,7 @@ object PageText {
         val phrase = w.joinToString(" ")
         fun run(where: String, arg: String, rank: (List<TextLine>) -> Int) {
             open(ctx).rawQuery(
-                "SELECT caminho, pagina, lugares, corpo FROM ($where) JOIN pg ON pg.id=i JOIN doc ON doc.id=pg.doc JOIN txt ON txt.docid=i ORDER BY caminho, pagina LIMIT 3000", arrayOf(arg),
+                "SELECT caminho, pagina, lugares, corpo FROM ($where) JOIN pg ON pg.id=i JOIN doc ON doc.id=pg.doc JOIN txt ON txt.docid=i ORDER BY (caminho LIKE '/storage/emulated/%' OR caminho LIKE '/sdcard/%') DESC, caminho, pagina LIMIT 3000", arrayOf(arg),
             ).use { c ->
                 while (c.moveToNext()) {
                     val l = build(c.getString(2), c.getString(3))
@@ -171,7 +171,8 @@ object PageText {
             val i = TextMatch.lines(best.lines, q).firstOrNull()
             out.add(best.rank to Hit(p, best.page, pages.size - 1, i?.let { best.lines[it].text }.orEmpty().take(120)))
         }
-        return out.sortedBy { it.first }.map { it.second }.take(limit)
+        // As páginas soltas do cartão são muitas: vêm depois das músicas da memória interna.
+        return out.sortedWith(compareBy({ it.first }, { CardRead.onCard(it.second.path) })).map { it.second }.take(limit)
     }
 
     /** Acompanha arquivos e pastas que mudaram de lugar ou de nome. */

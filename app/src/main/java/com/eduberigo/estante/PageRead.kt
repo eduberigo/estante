@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,12 +91,41 @@ object PageRead {
         }
     }
 
-    fun key(f: File) = "$VERSION:${f.length()}:${f.lastModified()}"
+    /** No cartão há centenas de milhares de páginas soltas, com datas iguais: o nome entra junto para não confundir duas. */
+    fun key(f: File) = "$VERSION:${f.length()}:${f.lastModified()}" + if (CardRead.onCard(f.path) && !isPdf(f)) ":" + Integer.toHexString(f.name.hashCode()) else ""
 
     fun stop() { job?.cancel(); step = Step.Idle }
+
+    /** Leitura do cartão: usa a mesma tela e o mesmo "Parar". */
+    fun startCard(ctx: Context, dirs: List<File>) {
+        job?.cancel()
+        step = Step.Working("Cartão: contando as páginas…")
+        job = scope.launch {
+            val me = coroutineContext[Job]!!
+            try {
+                val r = CardRead.run(ctx, dirs, me) { s -> scope.launch { if (me.isActive) step = s } }
+                step = Step.Done(r)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                step = Step.Done("Parou: ${e.message}. O que já foi lido ficou guardado.")
+            }
+        }
+    }
+
+    fun sendCard(ctx: Context) {
+        scope.launch {
+            try {
+                val zip = withContext(Dispatchers.IO) { CardRead.zip(ctx) }
+                if (zip == null) Toast.makeText(ctx, "Ainda não há nada lido no cartão", Toast.LENGTH_LONG).show() else IndexExport.share(ctx, zip)
+            } catch (e: Exception) {
+                Toast.makeText(ctx, "Não deu certo: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     fun ok() { step = Step.Idle }
 
-    private class Page(val staves: Int, val tabs: Int, val raw: List<String>, val lines: List<TextLine>, val top: String, val bottom: String)
+    internal class Page(val staves: Int, val tabs: Int, val raw: List<String>, val lines: List<TextLine>, val top: String, val bottom: String)
 
     private fun ocr(bmp: Bitmap, rec: com.google.mlkit.vision.text.TextRecognizer): List<com.google.mlkit.vision.text.Text.Line> =
         Tasks.await(rec.process(InputImage.fromBitmap(bmp, 0)), 60, TimeUnit.SECONDS)
@@ -121,9 +151,9 @@ object PageRead {
         }
     }
 
-    private fun clean(s: String) = s.replace(Regex("[\\t\\r\\n|]+"), " ").trim()
+    internal fun clean(s: String) = s.replace(Regex("[\\t\\r\\n|]+"), " ").trim()
 
-    private fun look(bmp: Bitmap, rec: com.google.mlkit.vision.text.TextRecognizer): Page {
+    internal fun look(bmp: Bitmap, rec: com.google.mlkit.vision.text.TextRecognizer): Page {
         val w = bmp.width
         val h = bmp.height
         val px = IntArray(w * h).also { bmp.getPixels(it, 0, w, 0, 0, w, h) }
@@ -137,7 +167,7 @@ object PageRead {
 
     private fun blank(w: Int, h: Int): Bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
 
-    private fun draw(r: PdfRenderer, i: Int): Bitmap {
+    internal fun draw(r: PdfRenderer, i: Int): Bitmap {
         val p = r.openPage(i)
         try {
             return blank(W, (W.toFloat() * p.height / p.width).toInt().coerceIn(1, W * 2)).also { p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
@@ -146,7 +176,7 @@ object PageRead {
         }
     }
 
-    private fun image(f: File): Bitmap {
+    internal fun image(f: File): Bitmap {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(f.path, o)
         val raw = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, Integer.highestOneBit(maxOf(1, o.outWidth / W))) }) ?: error("imagem ilegível")
@@ -155,7 +185,7 @@ object PageRead {
         return b
     }
 
-    private val isPdf: (File) -> Boolean = { it.extension.equals("pdf", true) }
+    internal val isPdf: (File) -> Boolean = { it.extension.equals("pdf", true) }
 
     /** Lê só o texto das páginas [want] que ainda não foram lidas. [tick] a cada página. */
     fun texts(ctx: Context, f: File, want: (Int) -> List<Int>, rec: com.google.mlkit.vision.text.TextRecognizer, tick: (Int) -> Unit) {
@@ -295,7 +325,7 @@ object PageRead {
     private const val ONE = "Etapa 1 de 2: primeira e última página de cada música"
     private const val TWO = "Etapa 2 de 2: páginas do meio, para a busca"
 
-    private fun left(t0: Long, did: Int, todo: Int): String {
+    internal fun left(t0: Long, did: Int, todo: Int): String {
         val min = (System.currentTimeMillis() - t0) / did.coerceAtLeast(1) * todo / 60000
         return if (min < 1) "menos de 1 minuto" else if (min < 90) "uns $min minutos" else "umas ${(min + 30) / 60} horas"
     }
@@ -388,7 +418,9 @@ fun PageReadScreen(state: ExplorerState, volumes: List<Volume>) {
         act?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    // Só a memória interna: o cartão fica para a etapa dos songbooks.
+    // O cartão é lido à parte: são os songbooks em páginas soltas.
+    val cards = remember(volumes) { CardRead.roots(state.searchRoots(volumes), volumes) }
+    var card by remember { mutableStateOf(false) }
     fun roots() = state.searchRoots(volumes).filter { it.path.startsWith("/storage/emulated/") || it.path.startsWith("/sdcard/") }.flatMap { d ->
         if (volumes.any { it.dir.path == d.path }) d.listFiles { f -> f.isDirectory && !f.name.startsWith(".") && f.name !in systemDirs }?.toList().orEmpty() else listOf(d)
     }
@@ -406,6 +438,13 @@ fun PageReadScreen(state: ExplorerState, volumes: List<Volume>) {
                         Text("O app lê o que está escrito nas músicas da memória interna. Serve para separar partitura de cifra, conferir os nomes e procurar pelo texto (letra, título, marcações). Nenhum arquivo é mudado, e funciona sem Internet.")
                         Button(onClick = { PageRead.start(ctx, roots()) }) { Text("Começar a ler") }
                         OutlinedButton(onClick = { PageRead.send(ctx, roots()) }) { Text("Enviar o que já foi lido…") }
+                        if (cards.isNotEmpty()) {
+                            HorizontalDivider()
+                            Text("Cartão", style = MaterialTheme.typography.titleMedium)
+                            Text("São muitas páginas: leva várias noites. Primeiro vêm as 15 primeiras e as 15 últimas páginas de cada livro, onde ficam os índices; depois o resto. Pode parar e continuar quando quiser.")
+                            Button(onClick = { card = true; PageRead.startCard(ctx, cards) }) { Text("Ler o cartão") }
+                            OutlinedButton(onClick = { PageRead.sendCard(ctx) }) { Text("Enviar a leitura do cartão…") }
+                        }
                     }
                     is PageRead.Step.Working -> {
                         Text(st.text, style = MaterialTheme.typography.titleMedium)
@@ -418,12 +457,12 @@ fun PageReadScreen(state: ExplorerState, volumes: List<Volume>) {
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedButton(onClick = PageRead::stop) { Text("Parar") }
-                        OutlinedButton(onClick = { PageRead.send(ctx, roots()) }) { Text("Enviar o que já foi lido…") }
+                        OutlinedButton(onClick = { if (CardRead.running) PageRead.sendCard(ctx) else PageRead.send(ctx, roots()) }) { Text("Enviar o que já foi lido…") }
                     }
                     is PageRead.Step.Done -> {
                         Text("Pronto", style = MaterialTheme.typography.titleLarge)
                         Text(st.text)
-                        Button(onClick = { PageRead.send(ctx, roots()) }) { Text("Enviar a leitura…") }
+                        Button(onClick = { if (card) PageRead.sendCard(ctx) else PageRead.send(ctx, roots()) }) { Text("Enviar a leitura…") }
                         OutlinedButton(onClick = PageRead::ok) { Text("OK") }
                     }
                 }
