@@ -675,6 +675,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         AnnStore.relink(ctx, map)
         state.relink(map)
         Excluded.relink(map)
+        SearchIndex.moved(state.searchRoots(volumes), map)
         AppScope.launch { try { PageText.relink(ctx, map) } catch (_: Exception) {} }
     }
 

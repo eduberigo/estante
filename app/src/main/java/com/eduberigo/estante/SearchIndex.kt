@@ -288,6 +288,19 @@ object SearchIndex {
         return Found(ent(whole), ent(part))
     }
 
+    /** Arquivos que mudaram de pasta ou de nome: o índice acompanha na hora, sem esperar a releitura das pastas. */
+    fun moved(roots: List<File>, map: Map<String, String>) {
+        if (map.isEmpty() || items.isEmpty()) return
+        val seen = HashSet<String>()
+        items = items.mapNotNull { i ->
+            val n = relinked(map, i.path)
+            val x = if (n == i.path) i else if (roots.any { n.startsWith(it.absolutePath + "/") }) make(roots, n) else null
+            x?.takeIf { seen.add(it.path) }
+        }
+        dirsSig = null
+        freqSig = null
+    }
+
     /** Tira caminhos do índice na hora (depois de apagar/mover pelo app ou ao achar arquivo sumido). */
     fun forget(paths: Collection<String>) {
         if (paths.isEmpty()) return

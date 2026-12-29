@@ -163,7 +163,7 @@ object PlanApply {
         step = Step.Working("Organizando…", 0, r.ok.size)
         scope.launch {
             val map = LinkedHashMap<String, String>()
-            var failed = 0
+            val failed = ArrayList<String>()
             var sets = 0
             try {
                 // Primeiro os setlists, com as pastas como estão; depois os caminhos deles acompanham as mudanças.
@@ -204,10 +204,10 @@ object PlanApply {
                                 b.parentFile?.mkdirs()
                                 w.write("${m.from}\t${m.to}\n"); w.flush()
                                 val done = FileOps.rename(a, b)
-                                if (done) { map[m.from] = m.to; a.parentFile?.let { left.add(it) } } else failed++
+                                if (done) { map[m.from] = m.to; a.parentFile?.let { left.add(it) } } else failed.add(m.from)
                                 if (++n % 50 == 0) withContext(Dispatchers.Main) { step = Step.Working("Organizando…", n, r.ok.size) }
                             }
-                            if (wait.size == todo.size) { failed += wait.size; break }
+                            if (wait.size == todo.size) { failed.addAll(wait.map { it.from }); break }
                             todo = wait
                         }
                         // Pastas que ficaram vazias somem.
@@ -223,7 +223,8 @@ object PlanApply {
                         (if (r.edits.any) "${if (map.isEmpty()) "" else "\n\n"}Setlists: ${r.edits.out.size} saíram e ${r.edits.made.size} ficaram no lugar deles, juntados ou renomeados. As partituras não mudaram, e dá para desfazer." else "") +
                         (if (sets > 0) "\n\n$sets setlists criados." else "") +
                         (if (r.out.isNotEmpty()) "\n\n${r.out.size} itens saíram do app (continuam no aparelho)." else "") +
-                        (if (failed > 0) "\n\n$failed não puderam ser movidos e ficaram onde estavam." else "")
+                        (if (failed.isNotEmpty()) "\n\n${failed.size} não puderam ser movidos e ficaram onde estavam (em geral, já havia outro com o mesmo nome no destino):" +
+                            failed.take(15).joinToString("") { "\n• ${nice(it)}" } + (if (failed.size > 15) "\n…" else "") else "")
                 )
             } catch (e: Exception) {
                 onMoved(map, emptyList())

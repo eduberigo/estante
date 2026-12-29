@@ -446,6 +446,10 @@ tap("OK", exact=True, wait=2)
 check("desfazer", tap("Desfazer", exact=True, wait=2)); tap("Desfazer plano", exact=True, wait=5); shot("plano-desfeito")
 check("tudo de volta", ls(T) == d1, str(set(ls(T)) ^ set(d1)))
 check("voltou para o app", "formularios" not in sh(f"cat {FILES}/fora-do-app.txt"))
+# --- na mesma sessão, a busca já acha no lugar certo
+tap("OK", exact=True, wait=2); sh("input keyevent 4"); time.sleep(1.5)
+tap("Buscar", exact=True, wait=3); sh('input text "danco"'); time.sleep(3); t = texts(); shot("plano-busca")
+check("a busca acompanha as mudanças sem reabrir o app", any(v.startswith("So Danco. Samba") for v in t) and not any(v.startswith("Só Danço Samba - Tom") for v in t), str(t[:16]))
 # --- álbum / songbook
 for d, n in (("jazz", "Autumn Leaves - Joseph Kosma - NRBK2 - jazz - Gm - 120"), ("jazz", "Autumn Leaves - Joseph Kosma - RBK1 - jazz vocal -  -"),
              ("19,100 Scanned songs/A to Z songs/A SONGS", "Autumn Leaves"), ("jazz", "Blue Bossa - Joe Henderson - NRBK2 - latin - Cm - 140"),
