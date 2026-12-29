@@ -81,7 +81,7 @@ import sqlite3
 for x in ("", "-wal", "-shm"): adb("pull", f"/data/data/{PKG}/databases/textos.db{x}", f"out/textos.db{x}")
 try:
     q = sqlite3.connect("out/textos.db")
-    for l in q.execute("SELECT caminho, pagina, corpo, junto FROM pg JOIN doc ON doc.id=pg.doc JOIN txt ON txt.docid=pg.id ORDER BY 1, 2").fetchall(): print("    TXT", repr(l)[:300])
+    for l in q.execute("SELECT caminho, pagina, corpo, pg.junto FROM pg JOIN doc ON doc.id=pg.doc JOIN txt ON txt.docid=pg.id ORDER BY 1, 2").fetchall(): print("    TXT", repr(l)[:300])
 except Exception as e: print("    banco:", e)
 print(adb("logcat", "-d", "-s", "Estante:W")[-1500:])
 # --- busca pelo texto das páginas

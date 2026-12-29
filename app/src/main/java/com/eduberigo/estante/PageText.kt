@@ -24,24 +24,27 @@ object OpenAt {
 
 /** Regras de comparação do texto lido. */
 object TextMatch {
-    // "Yes - ter - day" e "a-mor": a letra vem separada em sílabas embaixo das notas.
-    private val hyphen = Regex("(?<=\\p{L})\\s*[-‐–—_]+\\s*(?=\\p{L})")
+    /**
+     * A letra vem separada em sílabas embaixo das notas ("Yes - ter - day", e o leitor às vezes engole os hífens):
+     * tudo colado, sem espaço nem sinal, para a palavra aparecer inteira.
+     */
+    fun glued(s: String) = Regex("[^\\p{L}\\p{Nd}]+").replace(Fs.norm(s), "")
 
-    fun joined(s: String) = hyphen.replace(s, "")
+    /** Curto demais colado acharia coisa que não existe ("the art" tem "heart"). */
+    const val GLUE = 6
 
     fun words(q: String): List<String> = Fs.norm(q).split(Regex("[^\\p{L}\\p{Nd}]+")).filter { it.isNotBlank() }
-
-    private fun has(k: String, w: List<String>, whole: Boolean) = w.all { if (whole) SearchIndex.hasWord(k, it) else k.contains(it) }
 
     /** Linhas de uma página que combinam com a busca: primeiro as que têm tudo; se nenhuma tiver, as que têm alguma palavra. */
     fun lines(l: List<TextLine>, q: String): List<Int> {
         val w = words(q)
         if (w.isEmpty()) return emptyList()
-        val k = l.map { Fs.norm(it.text) + " \u0001 " + Fs.norm(joined(it.text)) }
+        val k = l.map { Fs.norm(it.text) }
         val phrase = w.joinToString(" ")
-        val exact = k.indices.filter { k[it].replace(Regex("[^\\p{L}\\p{Nd}\u0001]+"), " ").contains(phrase) }
+        val g = w.joinToString("")
+        val exact = k.indices.filter { k[it].replace(Regex("[^\\p{L}\\p{Nd}]+"), " ").contains(phrase) || (g.length >= GLUE && glued(k[it]).contains(g)) }
         if (exact.isNotEmpty()) return exact
-        val all = k.indices.filter { has(k[it], w, false) }
+        val all = k.indices.filter { i -> w.all { k[i].contains(it) } }
         if (all.isNotEmpty() || w.size == 1) return all
         // Frase quebrada em duas linhas: vale se a página tem todas as palavras.
         val long = w.filter { it.length >= 3 }.ifEmpty { w }
@@ -63,8 +66,8 @@ object PageText {
         override fun onConfigure(d: SQLiteDatabase) { d.enableWriteAheadLogging() }
         override fun onCreate(d: SQLiteDatabase) {
             d.execSQL("CREATE TABLE doc(id INTEGER PRIMARY KEY, chave TEXT UNIQUE, caminho TEXT, paginas INTEGER)")
-            d.execSQL("CREATE TABLE pg(id INTEGER PRIMARY KEY, doc INTEGER, pagina INTEGER, lugares TEXT, UNIQUE(doc, pagina))")
-            d.execSQL("CREATE VIRTUAL TABLE txt USING fts4(corpo, junto, tokenize=unicode61)")
+            d.execSQL("CREATE TABLE pg(id INTEGER PRIMARY KEY, doc INTEGER, pagina INTEGER, lugares TEXT, junto TEXT, UNIQUE(doc, pagina))")
+            d.execSQL("CREATE VIRTUAL TABLE txt USING fts4(corpo, tokenize=unicode61)")
         }
         override fun onUpgrade(d: SQLiteDatabase, a: Int, b: Int) {}
     }.writableDatabase.also { db = it }
@@ -105,11 +108,10 @@ object PageText {
             if (old == null) {
                 val id = d.insert("pg", null, ContentValues().apply {
                     put("doc", doc); put("pagina", page)
+                    put("junto", lines.joinToString("\n") { TextMatch.glued(it.text) })
                     put("lugares", lines.joinToString(";") { l -> listOf(l.box.left, l.box.top, l.box.right, l.box.bottom).joinToString(",") { "${(it * 1000).toInt()}" } })
                 })
-                val body = lines.joinToString("\n") { it.text.replace('\n', ' ') }
-                val join = TextMatch.joined(body.replace('\n', ' '))
-                d.insert("txt", null, ContentValues().apply { put("docid", id); put("corpo", body); put("junto", if (join == body.replace('\n', ' ')) "" else join) })
+                d.insert("txt", null, ContentValues().apply { put("docid", id); put("corpo", lines.joinToString("\n") { it.text.replace('\n', ' ') }) })
             }
             d.setTransactionSuccessful()
         } finally {
@@ -143,21 +145,31 @@ object PageText {
         val w = TextMatch.words(q)
         if (w.isEmpty() || w.all { it.length < 2 }) return emptyList()
         val m = w.joinToString(" ") { if (whole) it else "$it*" }
-        class R(val path: String, val page: Int, val lines: List<TextLine>)
-        val by = LinkedHashMap<String, MutableList<R>>()
+        val g = w.joinToString("")
+        class R(val page: Int, val lines: List<TextLine>, val rank: Int)
+        val by = LinkedHashMap<String, LinkedHashMap<Int, R>>()
         val phrase = w.joinToString(" ")
-        open(ctx).rawQuery(
-            "SELECT caminho, pagina, lugares, corpo FROM (SELECT docid AS i, corpo FROM txt WHERE txt MATCH ?) JOIN pg ON pg.id=i JOIN doc ON doc.id=pg.doc ORDER BY caminho, pagina LIMIT 3000", arrayOf(m),
-        ).use { c -> while (c.moveToNext()) by.getOrPut(c.getString(0)) { ArrayList() }.add(R(c.getString(0), c.getInt(1), build(c.getString(2), c.getString(3)))) }
+        fun run(where: String, arg: String, rank: (List<TextLine>) -> Int) {
+            open(ctx).rawQuery(
+                "SELECT caminho, pagina, lugares, corpo FROM ($where) JOIN pg ON pg.id=i JOIN doc ON doc.id=pg.doc JOIN txt ON txt.docid=i ORDER BY caminho, pagina LIMIT 3000", arrayOf(arg),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    val l = build(c.getString(2), c.getString(3))
+                    by.getOrPut(c.getString(0)) { LinkedHashMap() }.getOrPut(c.getInt(1)) { R(c.getInt(1), l, rank(l)) }
+                }
+            }
+        }
+        // 0 = a frase como foi escrita; 1 = as palavras soltas na página; 2 = só juntando as sílabas.
+        run("SELECT docid AS i FROM txt WHERE txt MATCH ?", m) { l ->
+            if (w.size == 1 || l.joinToString(" ") { Fs.norm(it.text) }.replace(Regex("[^\\p{L}\\p{Nd}]+"), " ").contains(phrase)) 0 else 1
+        }
+        if (g.length >= TextMatch.GLUE) run("SELECT id AS i FROM pg WHERE junto LIKE ?", "%$g%") { 2 }
         val out = ArrayList<Pair<Int, Hit>>()
-        for ((p, l) in by) {
+        for ((p, pages) in by) {
             if (Excluded.has(p) || !File(p).exists()) continue
-            fun flat(r: R) = r.lines.joinToString(" ") { it.text }.let { Fs.norm(it) + " \u0001 " + Fs.norm(TextMatch.joined(it)) }.replace(Regex("[^\\p{L}\\p{Nd}\u0001]+"), " ")
-            // Quem tem a frase como foi escrita vem antes de quem só tem as palavras soltas.
-            val best = if (w.size == 1) l.first() else l.firstOrNull { flat(it).contains(phrase) } ?: l.first()
-            val rank = if (w.size > 1 && !flat(best).contains(phrase)) 1 else 0
+            val best = pages.values.minWith(compareBy({ it.rank }, { it.page }))
             val i = TextMatch.lines(best.lines, q).firstOrNull()
-            out.add(rank to Hit(p, best.page, l.size - 1, i?.let { best.lines[it].text }.orEmpty().take(120)))
+            out.add(best.rank to Hit(p, best.page, pages.size - 1, i?.let { best.lines[it].text }.orEmpty().take(120)))
         }
         return out.sortedBy { it.first }.map { it.second }.take(limit)
     }
