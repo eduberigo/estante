@@ -71,6 +71,9 @@ object CopiesPlan {
         (if (b.dir.startsWith("/storage/") && !b.dir.startsWith("/storage/emulated")) 1 else 0) + (if (hidden(b.dir)) 2 else 0)
 
     // Pastas de contexto (evento, repertório, tema): a música fica na pasta do artista ou do gênero.
+    /** Pasta de repertório ou evento (ou dentro de uma): vale guardar como setlist. Pasta de artista, gênero ou método não. */
+    fun isContext(dir: String) = dir.split('/').any { context.containsMatchIn(it) }
+
     private val context = Regex("(^sets?\\b|fich[aá]rio|casamento|^naty e|sele[cç]|^romanticas|^brahma$|^gala$|cantoras|repert[oó]rio|^emotions|^tirar$|para gringos)", RegexOption.IGNORE_CASE)
 
     /** PDF com quase o mesmo tamanho: pode ser o mesmo, regravado. */

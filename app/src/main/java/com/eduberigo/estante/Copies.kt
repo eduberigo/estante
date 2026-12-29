@@ -278,7 +278,7 @@ object Copies {
      */
     fun foldersLosing(chosen: List<CopyPair>): List<File> =
         chosen.filter { it.extra.dir != it.keep.dir && !onCard(it.extra.dir) && it.extra.pages.keys.all { k -> k.endsWith(".pdf") } }
-            .map { it.extra.dir }.distinct().map(::File)
+            .map { it.extra.dir }.distinct().filter(CopiesPlan::isContext).map(::File)
 
     private fun folderLists(chosen: List<CopyPair>): List<Pair<String, List<String>>> {
         val dirs = foldersLosing(chosen)

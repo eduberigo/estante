@@ -51,10 +51,16 @@ import java.util.Locale
 
 /** Aplica um [OrganizePlan]: muda arquivos de pasta e de nome, dentro do mesmo armazenamento, e guarda como desfazer. */
 object PlanApply {
+    /** Setlists que saem, os que são feitos juntando ou renomeando, e quantos nomes do plano não existem. */
+    class SetEdits(val gone: List<Setlist> = emptyList(), val made: List<Pair<Setlist, List<Setlist>>> = emptyList(), val missing: Int = 0) {
+        val out get() = gone + made.flatMap { it.second }
+        val any get() = gone.isNotEmpty() || made.isNotEmpty()
+    }
+
     sealed class Step {
         data object Pick : Step()
         class Working(val text: String, val done: Int = 0, val total: Int = 0) : Step()
-        class Ready(val plan: OrganizePlan, val ok: List<PlanMove>, val missing: Int, val busy: Int, val other: Int, val sets: List<PlanSet>, val out: List<String>, val songs: List<Pair<PlanSong, String>> = emptyList()) : Step()
+        class Ready(val plan: OrganizePlan, val ok: List<PlanMove>, val missing: Int, val busy: Int, val other: Int, val sets: List<PlanSet>, val out: List<String>, val songs: List<Pair<PlanSong, String>> = emptyList(), val edits: SetEdits = SetEdits()) : Step()
         class Done(val text: String) : Step()
     }
 
@@ -67,7 +73,7 @@ object PlanApply {
     fun show(ctx: Context, text: String? = null) {
         open = true
         if (step is Step.Working) return
-        if (text != null) load(text) else step = Step.Pick
+        if (text != null) waiting = text else step = Step.Pick
     }
 
     fun close() {
@@ -77,18 +83,41 @@ object PlanApply {
 
     fun back() { step = Step.Pick }
 
-    fun load(text: String) {
+    /** Plano aberto por fora do app: é lido quando a tela aparece (precisa dos setlists). */
+    var waiting by mutableStateOf<String?>(null)
+
+    private fun editsOf(p: OrganizePlan, lib: Library): SetEdits {
+        val used = HashSet<String>()
+        val gone = ArrayList<Setlist>()
+        val made = ArrayList<Pair<Setlist, List<Setlist>>>()
+        var missing = 0
+        for (e in p.setEdits) {
+            val src = e.from.flatMap { (folder, name) ->
+                lib.setlists.filter { (it.folder ?: "") == folder && it.id !in used && PlanSetEdit.same(it.name, name) }
+                    .sortedBy { it.name.length }.also { l -> if (l.isEmpty()) missing++; l.forEach { used.add(it.id) } }
+            }
+            if (src.isEmpty()) continue
+            if (e.into == null) { gone.addAll(src); continue }
+            val seen = HashSet<String>()
+            made.add(Setlist(java.util.UUID.randomUUID().toString(), e.into, src.flatMap { it.items }.filter { seen.add(it.path) }, e.toFolder.ifEmpty { null }) to src)
+        }
+        return SetEdits(gone, made, missing)
+    }
+
+    fun load(text: String, lib: Library) {
         step = Step.Working("Conferindo o plano…")
         scope.launch {
             step = try {
-                withContext(Dispatchers.IO) { check(OrganizePlan.parse(text)) }
+                val p = withContext(Dispatchers.IO) { OrganizePlan.parse(text) }
+                val ed = editsOf(p, lib)
+                withContext(Dispatchers.IO) { check(p, ed) }
             } catch (e: Exception) {
                 Step.Done("Não consegui ler o plano: ${e.message}")
             }
         }
     }
 
-    private fun check(p: OrganizePlan): Step.Ready {
+    private fun check(p: OrganizePlan, ed: SetEdits): Step.Ready {
         var missing = 0
         var busy = 0
         var other = 0
@@ -121,7 +150,7 @@ object PlanApply {
             }
         }
         return Step.Ready(p, ok, missing, busy, other, p.sets.filter { File(it.dir).isDirectory }, p.out.filter { File(it).exists() } + p.outNoExt.flatMap(::real),
-            p.songs.flatMap { s -> (if (File(s.path).isFile) listOf(s.path) else real(s.path).take(1)).map { s to it } })
+            p.songs.flatMap { s -> (if (File(s.path).isFile) listOf(s.path) else real(s.path).take(1)).map { s to it } }, ed)
     }
 
     // ---- planos já aplicados (para desfazer)
@@ -148,6 +177,16 @@ object PlanApply {
                     if (new.isNotEmpty()) sets += lib.importLists(new.toList(), folder.ifEmpty { null })
                 }
                 val log = File(dir(ctx), SimpleDateFormat("yyyy-MM-dd HH'h'mm'm'ss", Locale.ROOT).format(Date()) + " - " + r.plan.name.replace(Regex("[\\\\/:*?\"<>|\\t]"), " ").take(60) + ".tsv")
+                if (r.edits.any) {
+                    // O que sai fica guardado junto do plano, para o "Desfazer".
+                    val e = r.edits
+                    withContext(Dispatchers.IO) {
+                        File(log.path + ".antes.json").writeText(lib.toJson(e.out))
+                        File(log.path + ".novos.json").writeText(lib.toJson(e.made.map { it.first }))
+                    }
+                    lib.swap(e.out.map { it.id }.toSet(), e.made.map { it.first })
+                    lib.dropEmpty(e.out.mapNotNull { it.folder }.distinct())
+                }
                 withContext(Dispatchers.IO) {
                     log.bufferedWriter().use { w ->
                         r.out.forEach { w.write("fora\t$it\n") }
@@ -180,7 +219,8 @@ object PlanApply {
                 }
                 onMoved(map, r.out)
                 step = Step.Done(
-                    "${map.size} ${if (map.size == 1) "arquivo ou pasta mudou" else "arquivos ou pastas mudaram"} de lugar ou de nome. Nada foi apagado." +
+                    (if (map.isEmpty() && r.edits.any) "" else "${map.size} ${if (map.size == 1) "arquivo ou pasta mudou" else "arquivos ou pastas mudaram"} de lugar ou de nome. Nada foi apagado.") +
+                        (if (r.edits.any) "${if (map.isEmpty()) "" else "\n\n"}Setlists: ${r.edits.out.size} saíram e ${r.edits.made.size} ficaram no lugar deles, juntados ou renomeados. As partituras não mudaram, e dá para desfazer." else "") +
                         (if (sets > 0) "\n\n$sets setlists criados." else "") +
                         (if (r.out.isNotEmpty()) "\n\n${r.out.size} itens saíram do app (continuam no aparelho)." else "") +
                         (if (failed > 0) "\n\n$failed não puderam ser movidos e ficaram onde estavam." else "")
@@ -192,7 +232,7 @@ object PlanApply {
         }
     }
 
-    fun undo(ctx: Context, log: File, onMoved: (Map<String, String>, List<String>) -> Unit, onBack: (List<String>) -> Unit) {
+    fun undo(ctx: Context, lib: Library, log: File, onMoved: (Map<String, String>, List<String>) -> Unit, onBack: (List<String>) -> Unit) {
         step = Step.Working("Desfazendo…")
         scope.launch {
             val map = LinkedHashMap<String, String>()
@@ -218,9 +258,19 @@ object PlanApply {
                     }
                     if (bad == 0) log.delete()
                 }
+                val before = File(log.path + ".antes.json")
+                val new = File(log.path + ".novos.json")
+                var back = 0
+                if (before.exists()) {
+                    val (a, b) = withContext(Dispatchers.IO) { lib.fromJson(before.readText()) to (if (new.exists()) lib.fromJson(new.readText()) else emptyList()) }
+                    back = a.size
+                    lib.swap(b.map { it.id }.toSet(), a)
+                    lib.dropEmpty(b.mapNotNull { it.folder }.distinct())
+                    before.delete(); new.delete()
+                }
                 onBack(out)
                 onMoved(map, emptyList())
-                step = Step.Done("${map.size} mudanças desfeitas." + if (bad > 0) "\n\n$bad não puderam voltar." else "")
+                step = Step.Done("${map.size} mudanças desfeitas." + (if (back > 0) "\n\n$back setlists voltaram." else "") + if (bad > 0) "\n\n$bad não puderam voltar." else "")
             } catch (e: Exception) {
                 onMoved(map, emptyList())
                 step = Step.Done("Parou: ${e.message}. ${map.size} mudanças foram desfeitas.")
@@ -239,10 +289,11 @@ fun PlanScreen(lib: Library, state: ExplorerState, onMoved: (Map<String, String>
     var ask by remember { mutableStateOf<File?>(null) }
     var runs by remember { mutableStateOf<List<File>>(emptyList()) }
     LaunchedEffect(st) { runs = withContext(Dispatchers.IO) { PlanApply.applied(ctx) } }
+    LaunchedEffect(PlanApply.waiting) { PlanApply.waiting?.let { PlanApply.waiting = null; PlanApply.load(it, lib) } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val t = ListImport.read(ctx, uri)
-            if (t != null && OrganizePlan.isPlan(t)) PlanApply.load(t)
+            if (t != null && OrganizePlan.isPlan(t)) PlanApply.load(t, lib)
             else Toast.makeText(ctx, "Esse arquivo não é um plano do Estante", Toast.LENGTH_LONG).show()
         }
     }
@@ -290,10 +341,18 @@ fun PlanScreen(lib: Library, state: ExplorerState, onMoved: (Map<String, String>
         AlertDialog(
             onDismissRequest = { ask = null },
             title = { Text("Desfazer o plano?") },
-            text = { Text("Os arquivos voltam para as pastas e os nomes de antes. Os setlists criados ficam.") },
-            confirmButton = { TextButton(onClick = { ask = null; PlanApply.undo(ctx, f, onMoved, onBack) }) { Text("Desfazer plano") } },
+            text = { Text("Os arquivos voltam para as pastas e os nomes de antes. Os setlists que saíram voltam; os criados a partir de pastas ficam.") },
+            confirmButton = { TextButton(onClick = { ask = null; PlanApply.undo(ctx, lib, f, onMoved, onBack) }) { Text("Desfazer plano") } },
             dismissButton = { TextButton(onClick = { ask = null }) { Text("Cancelar") } },
         )
+    }
+}
+
+@Composable
+private fun SetHead(label: String, n: Int, open: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Text((if (open) "▾ " else "▸ ") + label, modifier = Modifier.weight(1f))
+        Text("$n", color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -304,18 +363,33 @@ private fun ReadyView(st: PlanApply.Step.Ready, modifier: Modifier, onApply: () 
     Column(modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(st.plan.name, style = MaterialTheme.typography.titleMedium)
-            Text("${st.ok.size} mudanças, em ${groups.size} pastas de destino. Toque numa pasta para ver os arquivos.")
+            if (st.ok.isNotEmpty() || !st.edits.any) Text("${st.ok.size} mudanças, em ${groups.size} pastas de destino. Toque numa pasta para ver os arquivos.")
+            if (st.edits.any) Text("Setlists: ${st.edits.gone.size} saem e ${st.edits.made.sumOf { it.second.size }} viram ${st.edits.made.size}. As partituras não mudam de lugar.")
             val notes = listOfNotNull(
                 (st.sets.size + st.songs.distinctBy { it.first.folder to it.first.list }.size).let { if (it > 1) "$it setlists novos" else if (it == 1) "1 setlist novo" else null },
                 if (st.out.isNotEmpty()) "${st.out.size} itens saem do app (continuam no aparelho)" else null,
                 if (st.missing > 0) "${st.missing} já não estão no lugar: ficam de fora" else null,
                 if (st.busy > 0) "${st.busy} já têm outro arquivo com o mesmo nome no destino: ficam onde estão" else null,
                 if (st.other > 0) "${st.other} iriam para outro armazenamento: ficam onde estão" else null,
+                if (st.edits.missing > 0) "${st.edits.missing} nomes de setlist do plano não existem no aparelho" else null,
                 if (st.plan.bad > 0) "${st.plan.bad} linhas que não entendi" else null,
             )
             notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            if (st.edits.any) {
+                item(key = "set-ficam") { SetHead("Ficam, juntados ou renomeados", st.edits.made.size, "set-ficam" in open) { if (!open.remove("set-ficam")) open.add("set-ficam") } }
+                if ("set-ficam" in open) items(st.edits.made) { (s, from) ->
+                    Column(Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp, top = 2.dp, bottom = 6.dp)) {
+                        Text(listOfNotNull(s.folder, s.name).joinToString(" › ") + "  (${s.items.size})")
+                        Text("de: ${from.joinToString(", ") { it.name }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                item(key = "set-saem") { SetHead("Saem", st.edits.gone.size, "set-saem" in open) { if (!open.remove("set-saem")) open.add("set-saem") } }
+                if ("set-saem" in open) items(st.edits.gone) { s ->
+                    Text("${s.name}  (${s.items.size})", Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp, top = 3.dp, bottom = 3.dp))
+                }
+            }
             groups.forEach { (d, l) ->
                 item(key = d) {
                     Row(Modifier.fillMaxWidth().clickable { if (d in open) open.remove(d) else open.add(d) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -334,7 +408,7 @@ private fun ReadyView(st: PlanApply.Step.Ready, modifier: Modifier, onApply: () 
         HorizontalDivider()
         ButtonRow(Modifier.fillMaxWidth().padding(12.dp)) {
             TextButton(onClick = PlanApply::back) { Text("Voltar") }
-            Button(enabled = st.ok.isNotEmpty() || st.out.isNotEmpty() || st.sets.isNotEmpty() || st.songs.isNotEmpty(), onClick = onApply) { Text("Aplicar ${st.ok.size} mudanças") }
+            Button(enabled = st.ok.isNotEmpty() || st.out.isNotEmpty() || st.sets.isNotEmpty() || st.songs.isNotEmpty() || st.edits.any, onClick = onApply) { Text(if (st.ok.isEmpty() && st.edits.any) "Aplicar nos setlists" else "Aplicar ${st.ok.size} mudanças") }
         }
     }
 }

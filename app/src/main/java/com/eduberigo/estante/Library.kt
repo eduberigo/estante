@@ -273,8 +273,15 @@ class Library(ctx: Context) {
         if (!setFile.exists()) {
             emptyList()
         } else {
-            val arr = JSONArray(setFile.readText())
-            (0 until arr.length()).map { i ->
+            fromJson(setFile.readText())
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun fromJson(t: String): List<Setlist> {
+            val arr = JSONArray(t)
+            return (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
                 val items = o.getJSONArray("items")
                 Setlist(
@@ -291,15 +298,21 @@ class Library(ctx: Context) {
                     },
                 )
             }
-        }
-    } catch (e: Exception) {
-        emptyList()
     }
 
-    private fun saveSetlists() {
-        try {
+    /** Troca vários setlists de uma vez: saem os de [remove], entram os de [add] (no lugar dos que saíram, no fim). */
+    fun swap(remove: Set<String>, add: List<Setlist>) {
+        add.mapNotNull { it.folder }.distinct().forEach { createFolder(it) }
+        setlists = setlists.filter { it.id !in remove } + add.filter { a -> a.id in remove || setlists.none { it.id == a.id } }
+        saveSetlists()
+    }
+
+    /** Pastas de setlists que ficaram vazias (só entre [names]) somem. */
+    fun dropEmpty(names: Collection<String>) = names.filter { n -> n.isNotEmpty() && setlists.none { it.folder == n } }.forEach { deleteFolder(it) }
+
+    fun toJson(l: List<Setlist>): String {
             val arr = JSONArray()
-            for (s in setlists) {
+            for (s in l) {
                 arr.put(
                     JSONObject()
                         .put("id", s.id)
@@ -317,8 +330,13 @@ class Library(ctx: Context) {
                         )
                 )
             }
+            return arr.toString(1)
+    }
+
+    private fun saveSetlists() {
+        try {
             val tmp = File(setFile.path + ".tmp")
-            tmp.writeText(arr.toString(1))
+            tmp.writeText(toJson(setlists))
             tmp.renameTo(setFile)
         } catch (_: Exception) {
         }
