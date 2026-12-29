@@ -1253,7 +1253,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                 .pinchSteps { d -> state.updateThumbSize(state.thumbSize + d) },
                         ) {
                             when {
-                                state.searching -> ResultsList(state, ::click, ::longClick)
+                                state.searching -> ResultsList(state, lib, ::click, ::longClick)
                                 state.atHome -> HomeContent(
                                     state, lib, pinnedEntries, favEntries, volumes, ::click, ::longClick,
                                     onOpenSetlist = { state.openSet(it) },
@@ -2032,7 +2032,7 @@ private fun SearchField(state: ExplorerState) {
         value = state.query,
         onValueChange = { state.query = it },
         singleLine = true,
-        placeholder = { Text("Título, artista, pasta…") },
+        placeholder = { Text("Título, artista, pasta, setlist…") },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { state.rememberSearch(state.query); keyboard?.hide() }),
         colors = TextFieldDefaults.colors(
@@ -2323,7 +2323,7 @@ private fun FolderFilterField(state: ExplorerState) {
 }
 
 @Composable
-private fun ResultsList(state: ExplorerState, onClick: (Entry) -> Unit, onLong: (Entry) -> Unit) {
+private fun ResultsList(state: ExplorerState, lib: Library, onClick: (Entry) -> Unit, onLong: (Entry) -> Unit) {
     if (state.query.isBlank()) {
         RecentSearches(state)
         return
@@ -2339,9 +2339,31 @@ private fun ResultsList(state: ExplorerState, onClick: (Entry) -> Unit, onLong: 
     val tail = remember(state.resultsPart, state.showPart, tokens2, state.searchWhole) {
         if (state.showPart && state.searchWhole) refine(state.resultsPart) else emptyList()
     }
+    // Setlists pelo nome ou pela pasta. Fora quando se está escolhendo arquivos (trocar uma música, seleção).
+    val sets = remember(lib.setlists, state.query, tokens2, state.searchWhole) {
+        SearchIndex.setlists(lib.setlists, state.query + " " + state.query2, state.searchWhole)
+    }.takeIf { state.replacing == null && state.selection.isEmpty() }.orEmpty()
+    var allSets by remember(state.query) { mutableStateOf(false) }
     EntryRows(
         state = state,
         list = list,
+        top = if (sets.isEmpty()) null else ({
+            fun full(key: String, c: @Composable () -> Unit) = item(span = { GridItemSpan(maxLineSpan) }, key = key) { c() }
+            full("s:") { SectionHeader("Setlists (${sets.size})") }
+            (if (allSets || sets.size <= SetsShown + 1) sets else sets.take(SetsShown)).forEach { sl ->
+                full("s:" + sl.id) {
+                    SetlistResult(sl, tokens + tokens2) {
+                        state.rememberSearch(state.query)
+                        state.closeSearch()
+                        state.openSet(sl.id)
+                    }
+                }
+            }
+            if (!allSets && sets.size > SetsShown + 1) full("s:mais") {
+                androidx.compose.material3.TextButton(onClick = { allSets = true }) { Text("▸ Mais ${sets.size - SetsShown} setlists") }
+            }
+            if (list.isNotEmpty()) full("s:musicas") { SectionHeader("Partituras e pastas (${list.size})") }
+        }),
         sub = { e ->
             val h = state.textHits[e.path]
             if (h != null) "p. ${h.page + 1}" + (if (h.more > 0) " e mais ${h.more}" else "") + (if (h.line.isNotEmpty()) ": \"${h.line}\"" else "") + " • " + state.shortFolder(e.file)
@@ -2360,6 +2382,28 @@ private fun ResultsList(state: ExplorerState, onClick: (Entry) -> Unit, onLong: 
             }
         },
     )
+}
+
+private const val SetsShown = 5
+
+/** Um setlist no resultado da busca: nome, quantas músicas e em que pasta está. */
+@Composable
+private fun SetlistResult(sl: Setlist, tokens: List<String>, onClick: () -> Unit) {
+    val bg = MaterialTheme.colorScheme.tertiaryContainer
+    val fg = MaterialTheme.colorScheme.onTertiaryContainer
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_setlist), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.padding(start = 14.dp).weight(1f)) {
+            Text(highlighted(sl.name, tokens, bg, fg), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                highlighted("${sl.items.size} música${if (sl.items.size == 1) "" else "s"}" + (sl.folder?.let { " • $it" } ?: ""), tokens, bg, fg),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 /** Lista de buscas recentes (aparece com o campo de busca vazio). */
@@ -3132,6 +3176,7 @@ internal fun EntryRows(
     tail: List<Entry> = emptyList(),
     tailLabel: String = "",
     more: Pair<String, List<Entry>>? = null,
+    top: (androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val vols = remember { Fs.volumes(ctx) }
@@ -3172,6 +3217,7 @@ internal fun EntryRows(
             contentPadding = (if (state.viewMode == 0) 6.dp else 0.dp).let { PaddingValues(start = it, end = it, top = it, bottom = SearchSpace) },
             modifier = Modifier.fillMaxSize(),
         ) {
+            top?.invoke(this)
             groups.forEach { (label, items) ->
                 if (label != null) {
                     item(span = { GridItemSpan(maxLineSpan) }, key = "h:$label") {

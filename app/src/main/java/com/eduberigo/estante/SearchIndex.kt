@@ -252,6 +252,26 @@ object SearchIndex {
         return false
     }
 
+    /** [t] começa alguma palavra de [key] ("cruz" acha "Cruzeiro", "ship" não acha "Friendship"). */
+    private fun startsWord(key: String, t: String): Boolean {
+        var i = key.indexOf(t)
+        while (i >= 0) {
+            if (i == 0 || !key[i - 1].isLetterOrDigit()) return true
+            i = key.indexOf(t, i + 1)
+        }
+        return false
+    }
+
+    /** Setlists com todas as palavras no nome ou na pasta; os que têm tudo no nome vêm antes. */
+    fun setlists(all: List<Setlist>, query: String, wholeWords: Boolean): List<Setlist> {
+        val tokens = Fs.norm(query).split(' ', '\t').filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return emptyList()
+        fun has(s: String) = Fs.norm(s).let { k -> tokens.all { if (wholeWords) startsWord(k, it) else k.contains(it) } }
+        val (name, folder) = all.filter { has(it.folder.orEmpty() + " " + it.name) }.partition { has(it.name) }
+        val order = Comparator<Setlist> { a, b -> NaturalOrder.compare(a.name, b.name) }
+        return name.sortedWith(order) + folder.sortedWith(order)
+    }
+
     /** [whole] = todas as palavras inteiras; [part] = só aparecem dentro de outras palavras (menos relevantes). */
     data class Found(val whole: List<Entry>, val part: List<Entry>)
 
