@@ -304,6 +304,7 @@ fun SetlistPicker(
     items: List<SetItem>,
     title: String = "Adicionar a setlist",
     excludeId: String? = null,
+    quiet: Boolean = false,
     onAdded: ((Setlist) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -317,7 +318,7 @@ fun SetlistPicker(
     fun finish(target: Setlist, list: List<SetItem>) {
         lib.addItems(target.id, list)
         val n = list.size
-        Toast.makeText(
+        if (!quiet) Toast.makeText(
             ctx,
             when (n) {
                 0 -> "Nada novo: todas já estavam em \"${target.name}\""

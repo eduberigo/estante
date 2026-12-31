@@ -47,7 +47,7 @@ fun InSetsLine(path: String, modifier: Modifier = Modifier) {
 
 /** Todos os setlists de uma partitura; tocar abre o setlist. */
 @Composable
-fun InSetsDialog(title: String, sets: List<Setlist>, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
+fun InSetsDialog(title: String, sets: List<Setlist>, onOpen: (String) -> Unit, onAdd: (() -> Unit)? = null, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (sets.isEmpty()) "Em nenhum setlist" else if (sets.size == 1) "Em 1 setlist" else "Em ${sets.size} setlists") },
@@ -60,6 +60,7 @@ fun InSetsDialog(title: String, sets: List<Setlist>, onOpen: (String) -> Unit, o
                 }
             }
         },
+        dismissButton = onAdd?.let { add -> { TextButton(onClick = { onDismiss(); add() }) { Text("+ Adicionar a setlist") } } },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Fechar") } },
     )
 }

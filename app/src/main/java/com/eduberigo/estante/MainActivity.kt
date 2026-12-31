@@ -288,6 +288,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("readerSearchButton", true)
         set(v) { sp.edit().putBoolean("readerSearchButton", v).apply() }
 
+    /** "+ setlist" no leitor: pôr a partitura aberta num setlist com dois toques. */
+    var readerAddButton: Boolean
+        get() = sp.getBoolean("readerAddButton", true)
+        set(v) { sp.edit().putBoolean("readerAddButton", v).apply() }
+
     var readerBackButton: Boolean
         get() = sp.getBoolean("readerBackButton", true)
         set(v) { sp.edit().putBoolean("readerBackButton", v).apply() }

@@ -654,6 +654,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     var merging by remember { mutableStateOf<List<String>?>(null) }
     var fullscreenPref by remember { mutableIntStateOf(Prefs(ctx).readerFullscreenMode) }
     var backBtnPref by remember { mutableStateOf(Prefs(ctx).readerBackButton) }
+    var addBtnPref by remember { mutableStateOf(Prefs(ctx).readerAddButton) }
     var searchBtnPref by remember { mutableStateOf(Prefs(ctx).readerSearchButton) }
     var settingsOpen by remember { mutableStateOf(false) }
     var indexExport by remember { mutableStateOf(false) }
@@ -1625,6 +1626,11 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                                 "Buscar outra música sem sair da partitura antes",
                                 checked = searchBtnPref,
                             ) { searchBtnPref = !searchBtnPref; Prefs(ctx).readerSearchButton = searchBtnPref },
+                            SettingItem(
+                                if (addBtnPref) "Adicionar a setlist no leitor: ligado" else "Adicionar a setlist no leitor: desligado",
+                                "Botão para pôr a partitura aberta num setlist",
+                                checked = addBtnPref,
+                            ) { addBtnPref = !addBtnPref; Prefs(ctx).readerAddButton = addBtnPref },
                             SettingItem(
                                 if (backBtnPref) "Botão Voltar no leitor: ligado" else "Botão Voltar no leitor: desligado",
                                 checked = backBtnPref,

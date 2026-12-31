@@ -87,6 +87,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -152,6 +153,7 @@ fun ReaderScreen(
     val activity = ctx as MainActivity
     val searchButton = remember { Prefs(ctx).readerSearchButton }
     val backButton = remember { Prefs(ctx).readerBackButton }
+    val addButton = remember { Prefs(ctx).readerAddButton }
     val nextSong by rememberUpdatedState(onNextSong)
     val prevSong by rememberUpdatedState(onPrevSong)
     val played by rememberUpdatedState(onPlayed)
@@ -243,6 +245,10 @@ fun ReaderScreen(
     val imageFiles = doc.pageFiles
     // Em quais setlists esta partitura está. Páginas em imagem: vale qualquer página ou a pasta delas.
     var setsOpen by remember { mutableStateOf(false) }
+    // Adicionar a setlist sem sair da partitura (a página em imagem que está na tela, ou o arquivo).
+    var addPath by remember { mutableStateOf<String?>(null) }
+    var added by remember { mutableStateOf<JustAdded?>(null) }
+    LaunchedEffect(added) { if (added != null) { kotlinx.coroutines.delay(6000); added = null } }
     val inSets = remember(lib.setlists, imageFiles) {
         val paths = HashSet<String>().apply { add(file.absolutePath); imageFiles?.let { l -> l.mapTo(this) { it.absolutePath }; file.parent?.let(::add) } }
         lib.setlists.filter { s -> s.items.any { it.path in paths } }.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
@@ -250,6 +256,8 @@ fun ReaderScreen(
 
     // ---------- anotações ----------
     /** Para cada página do leitor: em que arquivo e em que página desse arquivo ficam as anotações. */
+    fun openAdd() { addPath = imageFiles?.getOrNull(pager.currentPage)?.absolutePath ?: file.absolutePath }
+
     fun keyOf(i: Int): Pair<String, Int> =
         if (imageFiles != null) (imageFiles.getOrNull(i)?.absolutePath ?: file.absolutePath) to 0 else file.absolutePath to i
 
@@ -568,6 +576,7 @@ fun ReaderScreen(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    BarButton("＋ Setlist", true) { openAdd() }
                     BarButton("✎ Anotar", true) { tool = Tool.PEN; showBars = false }
                     BarButton("🔎 Buscar no texto", true) { find.asking = true }
                     BarButton("☰ Setlists (${inSets.size})", true) { setsOpen = true }
@@ -613,7 +622,8 @@ fun ReaderScreen(
             }
         }
 
-        if (setsOpen) InSetsDialog(file.nameWithoutExtension, inSets, onOpenSetlist) { setsOpen = false }
+        if (setsOpen) InSetsDialog(file.nameWithoutExtension, inSets, onOpenSetlist, onAdd = { openAdd() }) { setsOpen = false }
+        addPath?.let { p -> QuickAddDialog(lib, p, onAdded = { added = it; showBars = false }) { addPath = null } }
 
         val t = tool
         if (t != null) {
@@ -791,7 +801,7 @@ fun ReaderScreen(
         }
 
         // Voltar e lupa discretos, sempre à mão (o gesto da borda às vezes não chega ao app).
-        if ((backButton || searchButton) && !showBars && tool == null && !cropEdit) {
+        if ((backButton || searchButton || addButton) && !showBars && tool == null && !cropEdit) {
             Row(
                 Modifier
                     .align(Alignment.TopStart)
@@ -806,6 +816,14 @@ fun ReaderScreen(
                     }
                 }
                 if (searchButton) RoundReaderButton(64, 38, Icons.Filled.Search, "Buscar outra música", onSearch)
+                if (addButton) RoundReaderButton(64, 36, androidx.compose.ui.graphics.vector.ImageVector.vectorResource(R.drawable.ic_playlist_add), "Adicionar a setlist") { openAdd() }
+            }
+        }
+
+        added?.let { a ->
+            AddedBar(a, Modifier.align(Alignment.TopCenter).statusBarsPadding().displayCutoutPadding().padding(top = 84.dp, start = 12.dp, end = 12.dp)) {
+                undoAdded(lib, a)
+                added = null
             }
         }
 
