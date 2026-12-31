@@ -114,7 +114,7 @@ fun SetlistContent(
         }
         Text(
             when {
-                manual != null -> "${paths.size} música${if (paths.size == 1) "" else "s"} • segure o dedo numa música para selecionar (copiar ou mover para outro setlist, renomear, remover)"
+                manual != null -> "${paths.size} música${if (paths.size == 1) "" else "s"} • segure o dedo numa música para selecionar (substituir, copiar ou mover para outro setlist, renomear, remover)"
                 id == "auto:top" -> "Automático: as mais tocadas, da mais para a menos tocada"
                 else -> "Automático: mais tocadas deste artista (artista estimado pelo nome do arquivo)"
             },
@@ -516,7 +516,7 @@ fun SetlistItemDialog(
                         ActionRow("Voltar ao nome do arquivo") { lib.renameItem(setlistId, index, null); onDismiss() }
                     }
                     ActionRow(
-                        if (entry.file.exists()) "Substituir por outro arquivo…" else "Substituir (arquivo não encontrado)…"
+                        if (entry.file.exists()) "Substituir por outra versão ou outra música…" else "Substituir (arquivo não encontrado)…"
                     ) { onReplace() }
                     ActionRow("Remover deste setlist") { lib.removeAt(setlistId, index); onDismiss() }
                 }

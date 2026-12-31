@@ -96,6 +96,11 @@ fun ItemSelBar(state: ExplorerState, lib: Library, setlistId: String, onOptions:
             TextButton(onClick = {
                 state.itemSel = if (sel.size == s.items.size) emptySet() else s.items.indices.toSet()
             }) { Text("Todas") }
+            if (sel.size == 1) TextButton(onClick = {
+                val it = s.items[sel[0]]
+                state.itemSel = emptySet()
+                state.replacing = ExplorerState.Replacing(setlistId, sel[0], it.path, it.label(), s.name)
+            }) { Text("Substituir") }
             TextButton(onClick = { state.setDialog = SetDialog.Send(setlistId, sel, move = false) }) { Text("Copiar para…") }
             TextButton(onClick = { state.setDialog = SetDialog.Send(setlistId, sel, move = true) }) { Text("Mover para…") }
             if (sel.size == 1) {

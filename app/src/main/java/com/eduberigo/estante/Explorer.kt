@@ -413,7 +413,13 @@ class ExplorerState(private val prefs: Prefs) {
     var query2 by mutableStateOf("")
 
     /** Trocando uma música de setlist por outro arquivo: o próximo arquivo tocado substitui [old]. */
-    data class Replacing(val setlistId: String, val index: Int, val old: String, val label: String, val setlist: String)
+    data class Replacing(
+        val setlistId: String, val index: Int, val old: String, val label: String, val setlist: String,
+        /** Escolhendo pelas pastas (o próximo arquivo tocado entra); senão, pela tela "Substituir". */
+        val folders: Boolean = false,
+        /** Pedido com a partitura aberta no leitor. */
+        val reader: Boolean = false,
+    )
 
     var replacing by mutableStateOf<Replacing?>(null)
 
@@ -621,7 +627,12 @@ class ExplorerState(private val prefs: Prefs) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int, String?) -> Unit) {
+fun ExplorerScreen(
+    state: ExplorerState, lib: Library, onOpen: (List<File>, Int, String?) -> Unit,
+    /** Música trocada com a partitura aberta: arquivo antigo, novo e como desfazer no setlist. */
+    onReplaced: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
+    onLeaveReader: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val volumes = remember { Fs.volumes(ctx) }
@@ -847,10 +858,40 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
     fun startReplace(r: ExplorerState.Replacing) {
         state.repairOpen = false
         state.selection = emptySet()
+        state.itemSel = emptySet()
         state.replacing = r
-        state.searching = true
-        state.query2 = ""
-        state.query = Meta.guess(File(r.old).nameWithoutExtension).title.ifBlank { r.label }
+    }
+
+    /** Põe [path] no lugar da música que está sendo trocada, com "Desfazer". */
+    fun finishReplace(rp: ExplorerState.Replacing, path: String) {
+        val was = lib.replaceItem(rp.setlistId, rp.index, rp.old, path)
+        state.replacing = null
+        state.selected = null
+        Order.markUsed(Order.SETS, rp.setlistId)
+        if (was == null) {
+            Toast.makeText(ctx, "Essa música não está mais no setlist", Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch { SetlistRepair.check(ctx, lib) }
+        val back = {
+            if (lib.get(rp.setlistId)?.items?.getOrNull(was.first)?.path == path) lib.putItem(rp.setlistId, was.first, was.second)
+            scope.launch { SetlistRepair.check(ctx, lib) }
+            Unit
+        }
+        if (rp.reader) {
+            onReplaced(rp.old, path, back)
+            return
+        }
+        if (state.searching) state.closeSearch()
+        if (state.openSetlist != rp.setlistId) state.openSet(rp.setlistId)
+        scope.launch {
+            snack.currentSnackbarData?.dismiss()
+            val r = snack.showSnackbar(
+                "Trocada por \"${File(path).nameWithoutExtension}\"", actionLabel = "Desfazer", withDismissAction = true,
+                duration = androidx.compose.material3.SnackbarDuration.Long,
+            )
+            if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) back()
+        }
     }
 
     // Busca com pequeno atraso enquanto digita.
@@ -963,14 +1004,11 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                 return
             }
             val rp = state.replacing
-            if (rp != null && e.kind != Kind.DIR && e.file.exists()) {
+            if (rp != null && rp.folders && e.kind != Kind.DIR && e.file.exists()) {
                 // Escolhendo o arquivo que substitui uma música do setlist.
-                lib.replaceItem(rp.setlistId, rp.index, rp.old, e.path)
-                state.replacing = null
                 state.closeSearch()
                 state.openSet(rp.setlistId)
-                Toast.makeText(ctx, "\"${rp.label}\" trocada no setlist \"${rp.setlist}\"", Toast.LENGTH_LONG).show()
-                scope.launch { SetlistRepair.check(ctx, lib) }
+                finishReplace(rp, e.path)
                 return
             }
             when {
@@ -1219,7 +1257,7 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
                 if (Study.on) StudyBanner { Study.set(ctx, false) }
                 val browser: @Composable () -> Unit = {
                     Column(Modifier.fillMaxSize()) {
-                        state.replacing?.let { rp -> ReplaceBar(rp) { state.replacing = null } }
+                        state.replacing?.takeIf { it.folders }?.let { rp -> ReplaceBar(rp) { state.replacing = null } }
                         when {
                             state.searching -> SearchInfo(state, roots) { libraryOpen = true }
                             state.inFolder -> {
@@ -1557,6 +1595,21 @@ fun ExplorerScreen(state: ExplorerState, lib: Library, onOpen: (List<File>, Int,
         if (PageRead.open) PageReadScreen(state, volumes)
         if (indexExport) IndexExportDialog(state, lib) { indexExport = false }
         if (copiesOpen) CopiesScreen(state, lib, volumes, copiesDir, onReindex = { reindex() }) { copiesOpen = false }
+
+        state.replacing?.takeIf { !it.folders }?.let { rp ->
+            ReplaceDialog(
+                state, rp,
+                onPick = { finishReplace(rp, it) },
+                onFolders = {
+                    // Navegar pelas pastas (ou usar a busca normal) e tocar no arquivo.
+                    if (rp.reader) onLeaveReader()
+                    state.replacing = rp.copy(folders = true, reader = false)
+                    state.newSearch()
+                    state.query = ReplaceSearch.firstQuery(rp.old, rp.label)
+                },
+                onDismiss = { state.replacing = null },
+            )
+        }
 
         setItem?.let { (e, i) ->
             SetlistItemDialog(

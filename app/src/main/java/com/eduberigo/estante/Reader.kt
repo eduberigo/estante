@@ -148,6 +148,8 @@ fun ReaderScreen(
     onClose: () -> Unit,
     onSearch: () -> Unit,
     onOpenSetlist: (String) -> Unit,
+    /** Tocando um setlist: trocar esta música por outra versão (ou outra música). */
+    onReplace: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val activity = ctx as MainActivity
@@ -577,6 +579,7 @@ fun ReaderScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     BarButton("＋ Setlist", true) { openAdd() }
+                    if (onReplace != null) BarButton("⇄ Substituir", true) { showBars = false; onReplace() }
                     BarButton("✎ Anotar", true) { tool = Tool.PEN; showBars = false }
                     BarButton("🔎 Buscar no texto", true) { find.asking = true }
                     BarButton("☰ Setlists (${inSets.size})", true) { setsOpen = true }

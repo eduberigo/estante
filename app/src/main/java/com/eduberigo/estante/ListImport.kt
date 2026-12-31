@@ -125,7 +125,7 @@ object ListImport {
     fun songKey(s: ListSong) = ListMatcher.key(s.raw)
 }
 
-private fun shortDir(p: String): String =
+internal fun shortDir(p: String): String =
     p.substringBeforeLast('/').removePrefix("/storage/emulated/0/").removePrefix("/sdcard/").replace(Regex("^/storage/[^/]+/"), "Cartão/").replace("/", " › ")
 
 private val Green = Color(0xFF2E7D32)
@@ -413,7 +413,7 @@ private fun ChooseScore(state: ExplorerState, song: ListSong, current: String?, 
 }
 
 @Composable
-private fun SmallThumb(path: String, size: Int) {
+internal fun SmallThumb(path: String, size: Int) {
     val w = listOf(56, 84, 110, 150, 200, 260)[size.coerceIn(0, 5)]
     val ctx = LocalContext.current
     val bmp by produceState<android.graphics.Bitmap?>(null, path, size) {

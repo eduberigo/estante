@@ -124,13 +124,17 @@ private fun BigRow(name: String, detail: String?, icon: Int, strong: Boolean, di
 
 /** "✓ Adicionada a X   DESFAZER", por cima da partitura, por alguns segundos. */
 @Composable
-fun AddedBar(a: JustAdded, modifier: Modifier, onUndo: () -> Unit) {
+fun AddedBar(a: JustAdded, modifier: Modifier, onUndo: () -> Unit) = NoticeBar("✓ Adicionada a \"${a.setName}\"", modifier, onUndo)
+
+/** Aviso verde com "Desfazer", por cima da partitura. */
+@Composable
+fun NoticeBar(text: String, modifier: Modifier, onUndo: () -> Unit) {
     Row(
         modifier.widthIn(max = 520.dp).clip(RoundedCornerShape(24.dp)).background(Color(0xFF1E5E3A)).padding(start = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "✓ Adicionada a \"${a.setName}\"", color = Color.White, style = MaterialTheme.typography.titleSmall,
+            text, color = Color.White, style = MaterialTheme.typography.titleSmall,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
         )
         Text(

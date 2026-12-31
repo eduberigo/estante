@@ -418,6 +418,10 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
         mutableStateOf(activity.intent?.getStringExtra("abrir")?.let { Reading(listOf(File(it)), 0, null) })
     }
 
+    // Trocada no leitor: como estava antes, o nome da nova e como desfazer no setlist.
+    var swapped by remember { mutableStateOf<Triple<Reading, String, () -> Unit>?>(null) }
+    LaunchedEffect(swapped) { if (swapped != null) { kotlinx.coroutines.delay(10_000); swapped = null } }
+
     // Setlist recebido de outro aparelho.
     Incoming.pending?.let { (zip, pack) ->
         ImportSetlistDialog(lib, zip, pack) { id ->
@@ -458,7 +462,16 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density * explorer.uiScale, d.fontScale * explorer.textScale),
             ) {
-                ExplorerScreen(explorer, lib, onOpen = { files, i, title -> reading = Reading(files, i, title) })
+                ExplorerScreen(explorer, lib, onOpen = { files, i, title ->
+                    val sl = explorer.openSetlist?.takeIf { !explorer.searching }?.let { lib.get(it) }?.takeIf { it.name == title }
+                    reading = Reading(files, i, title, setId = sl?.id)
+                }, onReplaced = { old, new, back ->
+                    val cur = reading
+                    if (cur != null && cur.files[cur.index].absolutePath == old) {
+                        reading = cur.copy(files = cur.files.toMutableList().also { it[cur.index] = File(new) }, startAtEnd = false)
+                        swapped = Triple(cur, songTitle(File(new)), back)
+                    }
+                }, onLeaveReader = { reading = null })
             }
         }
         if (r != null) {
@@ -500,7 +513,26 @@ fun App(hasPermission: Boolean, requestPermission: () -> Unit) {
                             if (explorer.searching) explorer.closeSearch()
                             explorer.openSet(id)
                         },
+                        onReplace = r.setId?.let { lib.get(it) }?.let { s ->
+                            val p = r.files[r.index].absolutePath
+                            // A mesma música pode estar mais de uma vez: vale a vez que está tocando.
+                            val nth = r.files.take(r.index).count { it.absolutePath == p }
+                            val i = s.items.withIndex().filter { it.value.path == p }.let { l -> (l.getOrNull(nth) ?: l.firstOrNull())?.index }
+                            if (i == null) null else ({
+                                explorer.replacing = ExplorerState.Replacing(s.id, i, p, s.items[i].label(), s.name, reader = true)
+                            })
+                        },
                     )
+                }
+                swapped?.let { (was, name, back) ->
+                    NoticeBar(
+                        "✓ Trocada por \"$name\"",
+                        Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 84.dp, start = 12.dp, end = 12.dp),
+                    ) {
+                        back()
+                        if (reading?.setId == was.setId) reading = was
+                        swapped = null
+                    }
                 }
             }
         }
@@ -513,6 +545,8 @@ data class Reading(
     val index: Int,
     val title: String?,
     val startAtEnd: Boolean = false,
+    /** Setlist que está tocando (para trocar uma música dele sem sair da partitura). */
+    val setId: String? = null,
 )
 
 @Composable

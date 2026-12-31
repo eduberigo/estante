@@ -417,16 +417,21 @@ class Library(ctx: Context) {
         }
     }
 
-    /** Troca a música [index] do setlist por outro arquivo (mantém o nome dado no setlist). */
-    fun replaceItem(id: String, index: Int, old: String, path: String) = update(id) {
-        val i = if (it.items.getOrNull(index)?.path == old) index else it.items.indexOfFirst { x -> x.path == old }
-        if (i < 0) {
-            it
-        } else {
-            val m = it.items.toMutableList()
-            m[i] = m[i].copy(path = path)
-            it.copy(items = m)
-        }
+    /**
+     * Troca a música [index] do setlist por outro arquivo. O nome dado no setlist fica se for a mesma música;
+     * numa música diferente ele sai (senão mostraria o nome da antiga). Devolve posição e o que havia lá (para desfazer).
+     */
+    fun replaceItem(id: String, index: Int, old: String, path: String): Pair<Int, SetItem>? {
+        val s = get(id) ?: return null
+        val i = if (s.items.getOrNull(index)?.path == old) index else s.items.indexOfFirst { x -> x.path == old }
+        val was = s.items.getOrNull(i) ?: return null
+        val name = was.name?.takeIf { ReplaceSearch.sameTitle(it, File(path).nameWithoutExtension) }
+        putItem(id, i, SetItem(path, name))
+        return i to was
+    }
+
+    fun putItem(id: String, index: Int, item: SetItem) = update(id) {
+        if (index !in it.items.indices) it else it.copy(items = it.items.toMutableList().also { m -> m[index] = item })
     }
 
     // ---------- histórico ----------
