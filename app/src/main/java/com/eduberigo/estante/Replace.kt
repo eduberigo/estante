@@ -159,7 +159,7 @@ fun ReplaceDialog(state: ExplorerState, rp: ExplorerState.Replacing, onPick: (St
                                 SmallThumb(p, state.thumbSize)
                                 Column(Modifier.weight(1f)) {
                                     Text(File(p).nameWithoutExtension, style = MaterialTheme.typography.bodyLarge)
-                                    Text(shortDir(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(songDir(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (cur) Text("✓ atual", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 8.dp))
                                 else Button(onClick = { onPick(p) }) { Text("Usar") }

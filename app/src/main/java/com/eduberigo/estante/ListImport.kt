@@ -125,7 +125,7 @@ object ListImport {
     fun songKey(s: ListSong) = ListMatcher.key(s.raw)
 }
 
-internal fun shortDir(p: String): String =
+internal fun songDir(p: String): String =
     p.substringBeforeLast('/').removePrefix("/storage/emulated/0/").removePrefix("/sdcard/").replace(Regex("^/storage/[^/]+/"), "Cartão/").replace("/", " › ")
 
 private val Green = Color(0xFF2E7D32)
@@ -324,7 +324,7 @@ private fun ListReview(state: ExplorerState, lib: Library, text: String, modifie
                                 val why = if (s in picked) "" else rv.found[s]?.why.orEmpty()
                                 Text(
                                     if (p == null) "sem partitura • toque para procurar"
-                                    else (if (lv == MatchLevel.CHECK && why.isNotEmpty()) "($why) " else "") + File(p).nameWithoutExtension + " • " + shortDir(p),
+                                    else (if (lv == MatchLevel.CHECK && why.isNotEmpty()) "($why) " else "") + File(p).nameWithoutExtension + " • " + songDir(p),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -402,7 +402,7 @@ private fun ChooseScore(state: ExplorerState, song: ListSong, current: String?, 
                             SmallThumb(p, state.thumbSize)
                             Column(Modifier.weight(1f)) {
                                 Text((if (p == current) "✓ " else "") + File(p).nameWithoutExtension, style = MaterialTheme.typography.bodyLarge)
-                                Text(shortDir(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(songDir(p), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
