@@ -248,16 +248,16 @@ fun ReaderScreen(
     // Adicionar a setlist sem sair da partitura (a página em imagem que está na tela, ou o arquivo).
     var addPath by remember { mutableStateOf<String?>(null) }
     var added by remember { mutableStateOf<JustAdded?>(null) }
-    LaunchedEffect(added) { if (added != null) { kotlinx.coroutines.delay(6000); added = null } }
+    LaunchedEffect(added) { if (added != null) { kotlinx.coroutines.delay(10_000); added = null } }
     val inSets = remember(lib.setlists, imageFiles) {
         val paths = HashSet<String>().apply { add(file.absolutePath); imageFiles?.let { l -> l.mapTo(this) { it.absolutePath }; file.parent?.let(::add) } }
         lib.setlists.filter { s -> s.items.any { it.path in paths } }.sortedWith { a, b -> NaturalOrder.compare(a.name, b.name) }
     }
 
     // ---------- anotações ----------
-    /** Para cada página do leitor: em que arquivo e em que página desse arquivo ficam as anotações. */
     fun openAdd() { addPath = imageFiles?.getOrNull(pager.currentPage)?.absolutePath ?: file.absolutePath }
 
+    /** Para cada página do leitor: em que arquivo e em que página desse arquivo ficam as anotações. */
     fun keyOf(i: Int): Pair<String, Int> =
         if (imageFiles != null) (imageFiles.getOrNull(i)?.absolutePath ?: file.absolutePath) to 0 else file.absolutePath to i
 
