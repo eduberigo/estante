@@ -60,11 +60,11 @@ object ReplaceSearch {
 
     /** O que já vem escrito na busca: só o título, sem artista, tom, livro nem o que está entre parênteses. */
     fun firstQuery(old: String, label: String): String {
-        val t = Meta.guess(File(old).nameWithoutExtension).title
+        val t = Meta.titleOf(File(old).nameWithoutExtension)
         return paren.replace(t, " ").replace(Regex("\\s+"), " ").trim().ifEmpty { t.trim() }.ifEmpty { label }
     }
 
-    fun titleKeys(name: String): List<String> = Meta.guess(name).title.let { t -> (listOf(t) + t.split(" + ")).flatMap { ListMatcher.titles(it) } }
+    fun titleKeys(name: String): List<String> = Meta.titleOf(name).let { t -> (listOf(t) + t.split(" + ")).flatMap { ListMatcher.titles(it) } }
 
     fun sameTitle(a: String, b: String): Boolean = titleKeys(a).toSet().let { k -> titleKeys(b).any { it in k } }
 

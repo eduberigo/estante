@@ -563,6 +563,17 @@ object Meta {
         }
     }
 
+    /**
+     * Só o título. O acervo está em "Título - Artista": na dúvida, vale a primeira parte; a segunda só quando
+     * a primeira é claramente o artista (aparece mais vezes no acervo).
+     */
+    fun titleOf(name: String): String {
+        val (ps, total) = parts(name)
+        if (ps.isEmpty()) return name
+        if (ps.size == 1 || total >= 4 || Album.inName(name) != null) return ps[0]
+        return if (artistScore(ps[0]) > artistScore(ps[1])) ps[1] else ps[0]
+    }
+
     /** Conta quantas vezes cada trecho aparece nos nomes da biblioteca (inteiro e separado em participações). */
     fun buildFreq(names: Sequence<String>) {
         val m = HashMap<String, Int>()

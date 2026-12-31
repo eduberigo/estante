@@ -36,7 +36,6 @@ def limpa(txt):
 
 
 busca("casamento teste"); tap("Casamento Teste", exact=True, wait=3)
-tap("Perfect (entrada)", exact=True, wait=2) if False else None
 n = node(dump(), "Perfect (entrada)", True); x, y = center(n); sh(f"input swipe {x} {y} {x} {y} 900"); time.sleep(2); t = texts(); snap("sub-1")
 check("um toque na barra da seleção", "Substituir" in t, str(t))
 tap("Substituir", exact=True, wait=5); t = texts(); snap("sub-2")
@@ -54,11 +53,18 @@ limpa("don%st"); t = texts(); check("busca mudada (apóstrofo não atrapalha)", 
 limpa("garota%sipanemma"); t = texts(); snap("sub-5"); check("nome com erro: mostra parecidas", tem(t, G) and any("parecidas" in v for v in t), str(t))
 limpa("know"); ok = usar(D); check("música totalmente diferente: sai o nome antigo", ok and itens()[1] == (nome(D), None), str(itens()))
 # Tocando: troca sem sair da partitura
-time.sleep(9); tap("▶ Tocar", wait=5); tap("Buscar outra", wait=0) if False else None
+time.sleep(9); tap("▶ Tocar", wait=5)
 sh(f"input tap {W // 2} {H // 2}"); time.sleep(2); t = texts(); snap("sub-6")
 check("no leitor: botão na barra", "⇄ Substituir" in t, str(t))
-tap("⏭", exact=True, wait=3); tap("⏭", exact=True, wait=3)
-if "⇄ Substituir" not in texts(): sh(f"input tap {W // 2} {H // 2}"); time.sleep(2)
+
+
+def barras():
+    if node(dump(), "Âncoras") is None: sh(f"input tap {W // 2} {H // 2}"); time.sleep(2)
+
+
+barras(); tap("⏭", exact=True, wait=3); barras()
+tap("⇄ Substituir", exact=True, wait=5); t = texts(); check("busca abre com o título, não com o artista", "Dont Know Why" in t and "Norah Jones" not in t, str(t)); tap("Cancelar a troca", exact=True, wait=2)
+barras(); tap("⏭", exact=True, wait=3); barras()
 t = texts(); check("na terceira música", any(v.startswith("Casamento Teste • música 3 de 3") for v in t), str(t))
 tap("⇄ Substituir", exact=True, wait=5); t = texts(); check("leitor: já procurando", "Substituir: " + nome(G)[:-4] in t and 'Música 3 de "Casamento Teste"' in t, str(t))
 limpa("perfect"); usar(V, 1.5); t = texts(); snap("sub-7")
@@ -68,5 +74,14 @@ tap("Desfazer", exact=True, wait=2); check("desfazer no leitor", [i[0] for i in 
 sh(f"input tap {W // 2} {H // 2}"); time.sleep(2); t = texts(); check("volta a anterior", nome(G)[:-4] in t, str(t))
 sh(f'am force-stop {PKG}'); sh(f'am start -n {PKG}/.MainActivity --es abrir "{P}"'); time.sleep(7); sh(f"input tap {W // 2} {H // 2}"); time.sleep(2)
 check("fora de setlist não aparece", "⇄ Substituir" not in texts() and "＋ Setlist" in texts(), str(texts()))
+# Celular: a partitura abre por cima da lista
+sh(f"am force-stop {PKG}"); sh("wm size 1080x2340"); sh("wm density 420"); time.sleep(4)
+busca("casamento teste"); tap("Casamento Teste", exact=True, wait=3)
+n = node(dump(), nome(D)[:-4], False); x, y = center(n); sh(f"input swipe {x} {y} {x} {y} 900"); time.sleep(2); snap("sub-8")
+ok = tap("Substituir", exact=True, wait=5); limpa("perfect"); snap("sub-9"); tap(nome(V)[:-4], exact=True, wait=3); t = texts(); snap("sub-10")
+check("celular: ver por cima", ok and "Voltar aos resultados" in t and "Usar esta" in t, str(t))
+sh("input keyevent 4"); time.sleep(2); t = texts(); check("celular: voltar mostra a lista", "Voltar aos resultados" not in t and tem(t, V), str(t))
+usar(V); check("celular: troca", itens()[1][0] == nome(V), str(itens()))
+sh("wm size reset"); sh("wm density reset")
 crash = adb("logcat", "-d", "-b", "crash"); check("sem travamento", "com.eduberigo" not in crash, crash[:500])
 print("==== FIM SUBSTITUIR")
